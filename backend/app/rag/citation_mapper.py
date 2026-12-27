@@ -14,6 +14,35 @@ from app.models.schemas import CitationItem
 from app.rag.vector_store import RetrievedChunk
 
 CITATION_TAG_RE = re.compile(r"\[C(\d+)\]")
+TABLE_SUMMARY_LINE_RE = re.compile(r"^\[Tóm tắt bảng\s*[—–-].*$")
+
+
+def strip_table_summary_prefix(text: str) -> str:
+    """Remove synthetic `[Tóm tắt bảng — ...]` indexing prefix while preserving real content."""
+    lines = text.strip().splitlines()
+    if not lines:
+        return ""
+    if TABLE_SUMMARY_LINE_RE.match(lines[0].strip()) and len(lines) > 1:
+        cleaned = "\n".join(lines[1:]).strip()
+        if cleaned:
+            return cleaned
+    return text.strip()
+
+
+def trim_markdown_cleanly(text: str, max_chars: int = 1800) -> str:
+    """Trim Markdown text cleanly at line/table-row boundaries without breaking syntax."""
+    text = text.strip()
+    if len(text) <= max_chars:
+        return text
+    out: list[str] = []
+    total = 0
+    for line in text.splitlines():
+        add_len = len(line) + (1 if out else 0)
+        if out and total + add_len > max_chars:
+            break
+        out.append(line)
+        total += add_len
+    return "\n".join(out).rstrip()
 
 
 def build_context_bundle(
@@ -25,9 +54,7 @@ def build_context_bundle(
 
     for idx, ch in enumerate(chunks, start=1):
         cid = f"C{idx}"
-        excerpt = ch.parent_text.strip()
-        if len(excerpt) > 1500:
-            excerpt = excerpt[:1500].rstrip() + "..."
+        excerpt = trim_markdown_cleanly(strip_table_summary_prefix(ch.parent_text), max_chars=2200)
 
         item = CitationItem(
             citation_id=cid,

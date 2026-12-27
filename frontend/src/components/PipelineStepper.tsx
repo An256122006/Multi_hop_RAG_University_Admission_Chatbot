@@ -1,41 +1,38 @@
 "use client";
 
-import { useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Cpu } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Cpu, GitBranch } from "lucide-react";
 import type { PipelineStepLog } from "@/lib/types";
 
 interface PipelineStepperProps {
   steps: PipelineStepLog[];
+  graphPaths?: string[];
   isStreaming?: boolean;
 }
 
-export default function PipelineStepper({ steps, isStreaming }: PipelineStepperProps) {
-  const [expanded, setExpanded] = useState(Boolean(isStreaming));
-
-  if (!steps.length) return null;
+export default function PipelineStepper({
+  steps,
+  graphPaths = [],
+  isStreaming,
+}: PipelineStepperProps) {
+  if (!steps.length && !graphPaths.length) return null;
 
   const totalMs = steps.reduce((acc, s) => acc + (s.latency_ms || 0), 0);
 
   return (
-    <div className="mb-3 rounded-xl border border-[#ece6dc] bg-[#faf8f4] text-xs">
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center justify-between px-3 py-2 text-left text-[#434e60] transition hover:text-[#222c3d]"
-      >
-        <span className="flex items-center gap-2 font-semibold">
+    <div className="mt-3 rounded-xl border border-[#ece6dc] bg-[#faf8f4] p-3.5 text-xs">
+      <div className="mb-2.5 flex items-center justify-between gap-2 text-[#434e60]">
+        <span className="flex items-center gap-1.5 font-bold text-[#222c3d]">
           <Cpu className={`h-3.5 w-3.5 text-[#9a4524] ${isStreaming ? "animate-pulse" : ""}`} />
           <span>
             {isStreaming
-              ? "Đang suy luận Multi-hop RAG & tra cứu văn bản..."
-              : `Luồng suy luận Multi-hop RAG (${steps.length} bước · ${Math.round(totalMs)} ms)`}
+              ? "Đang tra cứu & suy luận từ tài liệu PTIT..."
+              : `Chi tiết quá trình tra cứu (${steps.length} bước · ${Math.round(totalMs)} ms)`}
           </span>
         </span>
-        {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-      </button>
+      </div>
 
-      {expanded && (
-        <div className="space-y-1.5 border-t border-[#ece6dc] px-3 py-2.5">
+      {steps.length > 0 && (
+        <div className="space-y-2 border-t border-[#ece6dc] pt-2.5">
           {steps.map((s, idx) => (
             <div key={`${s.step}-${idx}`} className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-2">
@@ -56,6 +53,24 @@ export default function PipelineStepper({ steps, isStreaming }: PipelineStepperP
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {graphPaths.length > 0 && (
+        <div className="mt-3 border-t border-[#ece6dc] pt-2.5">
+          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-[#345990]">
+            <GitBranch className="h-3.5 w-3.5" /> Liên kết giữa các điều khoản
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {graphPaths.slice(0, 5).map((p, idx) => (
+              <span
+                key={idx}
+                className="rounded-lg border border-[#d6e4fb] bg-[#eff5ff] px-2 py-1 text-[11px] font-medium text-[#2c4f82]"
+              >
+                {p}
+              </span>
+            ))}
+          </div>
         </div>
       )}
     </div>

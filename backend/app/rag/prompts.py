@@ -26,7 +26,10 @@ NGUYÊN TẮC BẮT BUỘC CHỐNG ẢO GIÁC:
 3. Với câu hỏi đa bước (Multi-hop), hãy trình bày rành mạch từng bước suy luận (Bước 1 → Bước 2 → Bước 3 → Kết luận) để thí sinh/sinh viên dễ đối chiếu.
 4. Nếu có [KẾT QUẢ TÍNH TOÁN KIỂM CHỨNG], hãy dùng chính xác con số đã tính toán đó và giải thích rõ công thức kèm nguồn gốc từng thành phần.
 5. Nếu ngữ cảnh được cung cấp KHÔNG đủ thông tin để trả lời câu hỏi, hãy nói rõ là hiện chưa có dữ liệu chính thức trong kho văn bản PTIT và gợi ý liên hệ Phòng Giáo vụ / Cổng tuyển sinh PTIT, KHÔNG ĐOÁN MÒ.
-6. Trả lời bằng tiếng Việt lịch sự, rõ ràng, súc tích, dùng Markdown (gạch đầu dòng/bảng nếu cần)."""
+6. Trình bày bằng tiếng Việt tự nhiên, lịch sự, súc tích và dễ quét mắt bằng Markdown chuẩn:
+   - Mở đầu bằng 1–2 câu trả lời trực diện trọng tâm câu hỏi, sau đó mới triển khai chi tiết.
+   - Dùng tiêu đề mục `###`, danh sách gạch đầu dòng hoặc số thứ tự rõ ràng, và dùng **bảng Markdown** khi so sánh nhiều ngành, điểm chuẩn, học phí hoặc bảng quy đổi IELTS/TOEIC.
+   - Đặt thẻ trích dẫn `[C1]`, `[C2]` gọn gàng cuối câu hoặc cuối ý chính; KHÔNG nhắc tên nhãn nội bộ như `[NGỮ CẢNH TRUY XUẤT]`, `GraphRAG`, hay `Deterministic Calculator` trong câu trả lời gửi người dùng."""
 
 
 OUT_OF_SCOPE_RESPONSE = (

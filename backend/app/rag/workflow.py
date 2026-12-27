@@ -26,7 +26,12 @@ from app.models.schemas import (
     PipelineStepLog,
 )
 from app.rag.calculator import compute_ptit_tuition_scenarios
-from app.rag.citation_mapper import build_context_bundle, verify_and_map_citations
+from app.rag.citation_mapper import (
+    build_context_bundle,
+    strip_table_summary_prefix,
+    trim_markdown_cleanly,
+    verify_and_map_citations,
+)
 from app.rag.embeddings import strip_vietnamese_accents
 from app.rag.graph_rag import GraphRAGRetriever
 from app.rag.prompts import (
@@ -174,6 +179,43 @@ def heuristic_analyze_query(question: str, history: list[dict[str, str]]) -> dic
     }
 
 
+def _short_section_title(item: CitationItem) -> str:
+    """Extract the most specific human-readable heading from section_hierarchy."""
+    raw = (item.section_hierarchy or "").strip()
+    if raw:
+        parts = [p.strip() for p in re.split(r"\s*[>›»]\s*", raw) if p.strip()]
+        if parts:
+            return parts[-1]
+    return item.doc_title
+
+
+def _clean_excerpt_for_answer(item: CitationItem, max_chars: int = 1200) -> str:
+    """Format a retrieved parent chunk into clean editorial Markdown without internal markers."""
+    cleaned = strip_table_summary_prefix(item.excerpt)
+    lines = cleaned.splitlines()
+
+    # Drop leading markdown heading lines that duplicate the section title we already display
+    short_title = _short_section_title(item).lower()
+    while lines:
+        first = lines[0].strip()
+        if not first:
+            lines.pop(0)
+            continue
+        if first.startswith("#"):
+            heading_body = first.lstrip("#").strip().lower()
+            if heading_body == short_title or short_title in heading_body or heading_body in short_title:
+                lines.pop(0)
+                continue
+            # Demote internal # / ## headings to #### so they fit nicely inside the section
+            lines[0] = "#### " + first.lstrip("#").strip()
+        break
+
+    body = "\n".join(lines).strip()
+    if not body:
+        body = strip_table_summary_prefix(item.excerpt)
+    return trim_markdown_cleanly(body, max_chars=max_chars)
+
+
 def build_extractive_fallback_answer(
     question: str,
     citations_lookup: dict[str, CitationItem],
@@ -181,49 +223,56 @@ def build_extractive_fallback_answer(
     graph_paths: list[str],
     all_providers_failed: bool,
 ) -> str:
-    """Deterministic zero-hallucination fallback answer when no external AI key is active or all fail."""
-    lines: list[str] = []
-    if all_providers_failed:
-        lines.append(
-            "> **Chế độ dự phòng an toàn (Extractive Grounded Fallback):** Các API Key AI hiện đang tạm gián đoạn hoặc chưa cấu hình. "
-            "Hệ thống tự động tổng hợp trực tiếp từ kho văn bản PTIT chính thức để đảm bảo không gián đoạn dịch vụ.\n"
-        )
+    """Deterministic zero-hallucination editorial answer synthesized cleanly from PTIT documents."""
+    sections: list[str] = []
 
     if calculations:
         calc = calculations[0]
-        lines.append("### 1. Kết quả tính toán kiểm chứng")
-        lines.append(f"- **Nội dung:** {calc['label']}")
+        first_cid = next(iter(citations_lookup.keys()), "C1")
+        calc_lines = [
+            f"### Tóm tắt ước tính học phí [{first_cid}]",
+            f"- **Trường hợp áp dụng:** {calc['label']}",
+        ]
         if calc.get("exempt_courses"):
-            lines.append(
-                f"- **Học phần Tiếng Anh được miễn toàn khóa ({calc['total_exempt_credits_program']} TC):** "
+            calc_lines.append(
+                f"- **Học phần Tiếng Anh được miễn toàn khóa ({calc['total_exempt_credits_program']} tín chỉ):** "
                 + ", ".join(calc["exempt_courses"])
-                + " [C1]"
+                + f" [{first_cid}]"
             )
-        lines.append(f"- **Công thức HK1:** `{calc['formula']}`")
-        lines.append(
-            f"- **Học phí tín chỉ thực học HK1 ({calc['payable_credits_hk1']} TC):** **{calc['tuition_only_formatted']}**"
+        calc_lines.append(f"- **Công thức tính HK1:** `{calc['formula']}`")
+        calc_lines.append(
+            f"- **Học phí tín chỉ thực học HK1 ({calc['payable_credits_hk1']} tín chỉ):** **{calc['tuition_only_formatted']}**"
         )
         if calc.get("exemption_fee_hk1_only_vnd", 0) > 0:
-            lines.append(
-                f"- **Tổng chi phí HK1 nếu đóng lệ phí miễn 1 môn HK1 (100.000 VNĐ):** **{calc['total_with_hk1_exemption_fee']}** "
-                f"(hoặc **{calc['total_with_all_exemption_fees']}** nếu nộp lệ phí xét miễn đồng thời cả {len(calc['exempt_courses'])} học phần tiếng Anh)."
+            calc_lines.append(
+                f"- **Tổng chi phí HK1 (kèm lệ phí miễn 1 học phần HK1 — 100.000 VNĐ):** **{calc['total_with_hk1_exemption_fee']}** "
+                f"(hoặc **{calc['total_with_all_exemption_fees']}** nếu nộp hồ sơ xét miễn đồng thời cả {len(calc['exempt_courses'])} học phần tiếng Anh)."
             )
-        lines.append("")
+        sections.append("\n".join(calc_lines))
 
-    if graph_paths:
-        lines.append("### 2. Liên kết tri thức đa tầng (GraphRAG)")
-        for p in graph_paths[:5]:
-            lines.append(f"- {p}")
-        lines.append("")
+    seen_sections: set[tuple[str, str]] = set()
+    selected: list[tuple[str, CitationItem]] = []
+    for cid, item in citations_lookup.items():
+        key = (item.doc_id, _short_section_title(item))
+        if key in seen_sections:
+            continue
+        seen_sections.add(key)
+        selected.append((cid, item))
+        if len(selected) >= 4:
+            break
 
-    lines.append("### 3. Trích xuất trực tiếp từ văn bản gốc PTIT")
-    for cid, item in list(citations_lookup.items())[:4]:
-        snippet = item.excerpt.replace("\n", " ")[:420]
-        lines.append(
-            f"- **[{cid}] {item.doc_title}** (*{item.section_hierarchy}*, Trang {item.page_number}): {snippet}..."
-        )
+    for idx, (cid, item) in enumerate(selected):
+        title = _short_section_title(item)
+        # Give primary chunk & distinct-document multi-hop chunks generous room so tables stay 100% intact
+        is_primary = idx == 0
+        is_distinct_doc = idx > 0 and item.doc_id != selected[0][1].doc_id
+        limit = 1600 if is_primary else (1100 if is_distinct_doc else 750)
+        body = _clean_excerpt_for_answer(item, max_chars=limit)
+        if not body:
+            continue
+        sections.append(f"### {title} [{cid}]\n\n{body}")
 
-    return "\n".join(lines).strip()
+    return "\n\n".join(sections).strip()
 
 
 class MultiHopRAGWorkflow:

@@ -2,7 +2,16 @@
 
 import React, { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { AlertTriangle, Calculator, GitBranch } from "lucide-react";
+import {
+  BookOpen,
+  Calculator,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Sparkles,
+} from "lucide-react";
 import {
   fetchCurrentUser,
   fetchPublicDocuments,
@@ -13,6 +22,7 @@ import {
 } from "@/lib/api";
 import { getStoredUser, resolveAvatarUrl } from "@/lib/auth";
 import type { ChatResponse, CitationItem, PipelineStepLog, RagMode, UserProfile } from "@/lib/types";
+import AnswerMarkdown from "./AnswerMarkdown";
 import { EDUGUIDE_TOPICS, EduIcon, OrbitArt } from "./EduGuideArt";
 import PipelineStepper from "./PipelineStepper";
 import SourceDrawer from "./SourceDrawer";
@@ -81,11 +91,11 @@ function ExpandableCitation({
         </span>
         <EduIcon name="chev" size={16} className="text-[#596272]" />
       </summary>
-      <div className="border-t border-[#efebe3] px-4 py-3">
-        <blockquote className="whitespace-pre-wrap break-words border-l-2 border-[#e8a679] pl-3 text-sm leading-relaxed text-[#364052]">
-          {source.excerpt}
-        </blockquote>
-        <div className="mt-2 flex flex-wrap items-center gap-4">
+      <div className="border-t border-[#efebe3] px-4 py-3.5">
+        <div className="rounded-xl border border-[#f0ebe2] bg-[#fcfbf8] p-3.5">
+          <AnswerMarkdown content={source.excerpt} compact />
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center gap-4">
           {url && (
             <a
               href={url}
@@ -102,7 +112,7 @@ function ExpandableCitation({
               onClick={onOpenDrawer}
               className="inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-[#253248] underline"
             >
-              Mở khung đối chiếu bên phải
+              Xem trong khung đối chiếu
             </button>
           )}
         </div>
@@ -128,6 +138,8 @@ export default function ChatInterface() {
 
   const [drawerCitation, setDrawerCitation] = useState<CitationItem | null>(null);
   const [drawerList, setDrawerList] = useState<CitationItem[]>([]);
+  const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
+  const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [modelSummary, setModelSummary] = useState<{
     active_count: number;
@@ -301,46 +313,16 @@ export default function ChatInterface() {
     void ask(prompt);
   }
 
-  function renderFormattedAnswer(text: string, citations: CitationItem[]) {
-    const byId = new Map(citations.map((c) => [c.citation_id, c]));
-    const parts = text.split(/(\[C\d+\])/g);
-    return parts.map((part, idx) => {
-      const match = part.match(/^\[(C\d+)\]$/);
-      if (match) {
-        const cid = match[1];
-        const found = byId.get(cid);
-        if (found) {
-          return (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => {
-                setDrawerCitation(found);
-                setDrawerList(citations);
-              }}
-              title={`${found.doc_title} — ${found.section_hierarchy} (Trang ${found.page_number})`}
-              className="mx-0.5 inline-flex items-center rounded-md border border-[#e6c099] bg-[#fff0dd] px-1.5 py-0.5 align-baseline font-mono text-[11px] font-bold text-[#8d3f1c] transition hover:bg-[#f4ad79] hover:text-[#202a3a]"
-            >
-              [{cid}]
-            </button>
-          );
-        }
-      }
-      const boldSegments = part.split(/(\*\*[^*]+\*\*)/g);
-      return (
-        <React.Fragment key={idx}>
-          {boldSegments.map((seg, sIdx) =>
-            seg.startsWith("**") && seg.endsWith("**") ? (
-              <strong key={sIdx} className="font-bold text-[#202a3a]">
-                {seg.slice(2, -2)}
-              </strong>
-            ) : (
-              <span key={sIdx}>{seg}</span>
-            )
-          )}
-        </React.Fragment>
-      );
-    });
+  async function copyAnswer(turnId: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedTurnId(turnId);
+      window.setTimeout(() => {
+        setCopiedTurnId((cur) => (cur === turnId ? null : cur));
+      }, 2000);
+    } catch {
+      // Ignore clipboard permission errors
+    }
   }
 
   const visibleSources = library.filter(
@@ -662,188 +644,262 @@ export default function ChatInterface() {
                   </div>
                 </section>
               ) : (
-                <section aria-label="Cuộc trò chuyện" className="space-y-7 py-6 sm:py-9">
+                <section aria-label="Cuộc trò chuyện" className="space-y-8 py-6 sm:py-9">
                   {turns.map((turn) => {
                     const resp = turn.response;
                     const citations = resp?.citations ?? [];
-                    const activeModel = resp?.model_name || turn.liveModelInfo?.model_name;
-                    const activeProvider = resp?.provider_name || turn.liveModelInfo?.provider_name;
-                    const failoverUsed =
-                      resp?.failover_triggered || turn.liveModelInfo?.failover_triggered;
+                    const traceOpen = Boolean(expandedTraces[turn.id]);
+                    const hasTrace =
+                      turn.liveSteps.length > 0 || (resp?.graph_paths?.length ?? 0) > 0;
 
                     return (
                       <article key={turn.id} className="space-y-4">
-                        <div className="ml-auto w-fit max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-[#f8e6ce] px-4 py-3 text-sm leading-relaxed text-[#222c3d]">
+                        {/* User Question Bubble */}
+                        <div className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-[20px] rounded-br-md border border-[#ebd7ba] bg-[#f7e7cf] px-5 py-3 text-[15px] font-medium leading-relaxed text-[#1d283a] shadow-[0_1px_3px_#32230a0a]">
                           <span className="sr-only">Bạn: </span>
                           {turn.question}
                         </div>
 
-                        <div className="flex min-w-0 items-start gap-2.5 sm:gap-3.5">
-                          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#26334a] text-[#ffbc87]">
+                        {/* EduGuide Editorial Answer Card */}
+                        <div className="flex min-w-0 items-start gap-3 sm:gap-4">
+                          <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-[#1d283a] text-[#f4ad79] shadow-sm">
                             <EduIcon name="star" size={17} />
                           </span>
 
-                          <div className="min-w-0 flex-1 rounded-2xl border border-[#e9e4dc] bg-white p-3.5 shadow-[0_2px_10px_#32230a05] sm:p-5">
-                            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                              <p className="text-sm font-bold text-[#222c3d]">EduGuide</p>
-                              {resp && !turn.isStreaming && (
-                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#596272]">
-                                  <span className="rounded-md bg-[#f6f3ee] px-2 py-0.5 font-mono font-semibold text-[#253248]">
-                                    {resp.route}
+                          <div className="min-w-0 flex-1 rounded-[22px] border border-[#e8e2d8] bg-white px-4 py-4 shadow-[0_4px_20px_#32230a07] sm:px-6 sm:py-5">
+                            {/* Clean Editorial Header */}
+                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#f3efe7] pb-2.5">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-extrabold tracking-tight text-[#1d283a]">
+                                  EduGuide
+                                </span>
+                                {citations.length > 0 && !turn.isStreaming && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-[#e8f3ec] px-2.5 py-0.5 text-[11px] font-semibold text-[#246447]">
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    Đối chiếu {citations.length} nguồn
                                   </span>
-                                  <span>{activeModel}</span>
-                                  <span>· {Math.round(resp.ttft_ms)}ms</span>
-                                  {resp.cache_hit && (
-                                    <span className="rounded-md bg-[#e8f3ec] px-1.5 py-0.5 font-semibold text-[#246447]">
-                                      Cache
-                                    </span>
+                                )}
+                                {turn.isStreaming && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-[#fff0dd] px-2.5 py-0.5 text-[11px] font-semibold text-[#8d3f1c]">
+                                    <Sparkles className="h-3 w-3 animate-pulse" />
+                                    Đang tổng hợp
+                                  </span>
+                                )}
+                              </div>
+
+                              {turn.answer && !turn.isStreaming && (
+                                <button
+                                  type="button"
+                                  onClick={() => void copyAnswer(turn.id, turn.answer)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-[#596272] transition hover:bg-[#f7f3ec] hover:text-[#1d283a]"
+                                >
+                                  {copiedTurnId === turn.id ? (
+                                    <>
+                                      <Check className="h-3.5 w-3.5 text-[#246447]" />
+                                      <span className="text-[#246447]">Đã sao chép</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="h-3.5 w-3.5" />
+                                      <span>Sao chép</span>
+                                    </>
                                   )}
-                                </div>
+                                </button>
                               )}
                             </div>
 
-                            {turn.liveSteps.length > 0 && (
-                              <PipelineStepper
-                                steps={turn.liveSteps}
-                                isStreaming={turn.isStreaming}
-                              />
-                            )}
-
-                            {failoverUsed && (
-                              <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#e6c099] bg-[#fff4e2] px-3 py-2 text-xs text-[#843e20]">
-                                <AlertTriangle className="h-4 w-4 shrink-0 text-[#b7602e]" />
-                                <span>
-                                  <strong>Auto-Failover đã kích hoạt:</strong> Đã tự chuyển sang{" "}
-                                  <strong>{activeProvider}</strong> (<code>{activeModel}</code>).
-                                </span>
-                              </div>
-                            )}
-
+                            {/* Tuition Calculation Summary Highlight Card */}
                             {resp && resp.calculations.length > 0 && (
-                              <div className="mb-3 rounded-xl border border-[#cde4d6] bg-[#e8f3ec]/65 p-3 text-xs text-[#1f4d38]">
-                                <div className="flex items-center gap-1.5 font-bold text-[#246447]">
-                                  <Calculator className="h-3.5 w-3.5" />
-                                  Tính toán học phí kiểm chứng
+                              <div className="mb-4 overflow-hidden rounded-2xl border border-[#cce3d5] bg-gradient-to-br from-[#f1faf4] to-[#ffffff] p-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#1e6042]">
+                                    <Calculator className="h-3.5 w-3.5" />
+                                    Ước tính học phí kiểm chứng
+                                  </span>
+                                  <span className="rounded-full border border-[#cce3d5] bg-white px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#1e6042]">
+                                    {resp.calculations[0].formula}
+                                  </span>
                                 </div>
-                                <div className="mt-1.5 grid gap-1 sm:grid-cols-2">
-                                  <div>
-                                    Công thức:{" "}
-                                    <code className="font-semibold">
-                                      {resp.calculations[0].formula}
-                                    </code>
-                                  </div>
-                                  <div>
-                                    Học phí HK1 ({resp.calculations[0].payable_credits_hk1} TC):{" "}
-                                    <strong className="text-[#184e34]">
+                                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                                  <div className="rounded-xl border border-[#dcece2] bg-white px-3.5 py-2.5">
+                                    <div className="text-[11px] font-semibold text-[#596272]">
+                                      Học phí tín chỉ thực học HK1 ({resp.calculations[0].payable_credits_hk1} TC)
+                                    </div>
+                                    <div className="mt-0.5 text-lg font-extrabold tracking-tight text-[#1b573b]">
                                       {resp.calculations[0].tuition_only_formatted}
-                                    </strong>
+                                    </div>
                                   </div>
                                   {resp.calculations[0].exemption_fee_hk1_only_vnd > 0 && (
-                                    <div className="sm:col-span-2">
-                                      Gồm lệ phí miễn 1 môn HK1:{" "}
-                                      <strong>
-                                        {resp.calculations[0].total_with_hk1_exemption_fee}
-                                      </strong>{" "}
-                                      · Nộp miễn cả {resp.calculations[0].exempt_courses.length} môn:{" "}
-                                      <strong>
-                                        {resp.calculations[0].total_with_all_exemption_fees}
-                                      </strong>
+                                    <div className="rounded-xl border border-[#dcece2] bg-white px-3.5 py-2.5">
+                                      <div className="text-[11px] font-semibold text-[#596272]">
+                                        Tổng kèm lệ phí miễn tiếng Anh
+                                      </div>
+                                      <div className="mt-0.5 text-sm font-extrabold text-[#202a3a]">
+                                        {resp.calculations[0].total_with_hk1_exemption_fee}{" "}
+                                        <span className="text-xs font-medium text-[#596272]">
+                                          (1 môn HK1)
+                                        </span>
+                                      </div>
+                                      <div className="text-[11px] text-[#596272]">
+                                        Cả {resp.calculations[0].exempt_courses.length} môn:{" "}
+                                        <strong className="text-[#202a3a]">
+                                          {resp.calculations[0].total_with_all_exemption_fees}
+                                        </strong>
+                                      </div>
                                     </div>
                                   )}
                                 </div>
                               </div>
                             )}
 
-                            {resp && resp.graph_paths.length > 0 && (
-                              <div className="mb-3 flex flex-wrap items-center gap-1.5">
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#345990]">
-                                  <GitBranch className="h-3 w-3" /> GraphRAG:
-                                </span>
-                                {resp.graph_paths.slice(0, 3).map((p, idx) => (
-                                  <span
-                                    key={idx}
-                                    className="rounded-md bg-[#e7f0fe] px-2 py-0.5 text-[11px] font-medium text-[#345990]"
-                                  >
-                                    {p}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-
+                            {/* Error / Thinking / Rich Markdown Answer Body */}
                             {turn.error ? (
-                              <p role="status" className="mt-1 text-sm text-[#8c331f]">
+                              <div
+                                role="status"
+                                className="rounded-xl border border-[#edc1b1] bg-[#fff4ee] px-4 py-3 text-sm text-[#8c331f]"
+                              >
                                 {turn.error}{" "}
                                 <button
+                                  type="button"
                                   disabled={busy}
                                   onClick={() => void ask(turn.question, turn.id)}
-                                  className="min-h-10 font-semibold text-[#8d3f1c] underline"
+                                  className="ml-1 font-bold text-[#8d3f1c] underline"
                                 >
                                   Thử lại
                                 </button>
-                              </p>
+                              </div>
                             ) : !turn.answer && turn.isStreaming ? (
-                              <p role="status" className="mt-2 text-sm text-[#596272]">
-                                Đang tra cứu tài liệu và tổng hợp câu trả lời…
-                              </p>
+                              <div role="status" className="flex items-center gap-3 py-3 text-sm text-[#596272]">
+                                <span className="flex items-center gap-1">
+                                  <span className="size-2 animate-bounce rounded-full bg-[#e8a679] [animation-delay:-0.25s]" />
+                                  <span className="size-2 animate-bounce rounded-full bg-[#d9844e] [animation-delay:-0.12s]" />
+                                  <span className="size-2 animate-bounce rounded-full bg-[#9a4524]" />
+                                </span>
+                                <span>Đang tra cứu tài liệu chính thức PTIT và tổng hợp câu trả lời…</span>
+                              </div>
                             ) : (
                               <>
-                                <div className="whitespace-pre-wrap text-sm leading-relaxed text-[#364052]">
-                                  {renderFormattedAnswer(turn.answer, citations)}
-                                </div>
+                                <AnswerMarkdown
+                                  content={turn.answer}
+                                  citations={citations}
+                                  isStreaming={turn.isStreaming}
+                                  onSelectCitation={(c) => {
+                                    setDrawerCitation(c);
+                                    setDrawerList(citations);
+                                  }}
+                                />
 
-                                {citations.length > 0 && (
-                                  <div className="mt-4 space-y-2">
-                                    {citations.map((c, idx) => (
-                                      <ExpandableCitation
-                                        key={c.citation_id}
-                                        number={idx + 1}
-                                        source={{
-                                          title: `${c.doc_title}`,
-                                          academicYear: c.academic_year,
-                                          section: c.section_hierarchy,
-                                          page: c.page_number,
-                                          excerpt: c.excerpt,
-                                          url: c.source_url,
-                                        }}
-                                        onOpenDrawer={() => {
-                                          setDrawerCitation(c);
-                                          setDrawerList(citations);
-                                        }}
-                                      />
-                                    ))}
+                                {/* Sleek Compact Source Cards Grid */}
+                                {citations.length > 0 && !turn.isStreaming && (
+                                  <div className="mt-5 border-t border-[#f0ebe2] pt-4">
+                                    <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#6a7280]">
+                                      <BookOpen className="h-3.5 w-3.5 text-[#9a4524]" />
+                                      Nguồn đối chiếu ({citations.length})
+                                    </div>
+                                    <div className="grid gap-2 sm:grid-cols-2">
+                                      {citations.map((c, idx) => (
+                                        <button
+                                          key={c.citation_id}
+                                          type="button"
+                                          onClick={() => {
+                                            setDrawerCitation(c);
+                                            setDrawerList(citations);
+                                          }}
+                                          className="group flex items-start gap-2.5 rounded-xl border border-[#e9e3d9] bg-[#fcfbf8] p-3 text-left transition hover:border-[#d59e78] hover:bg-[#fff9f0]"
+                                        >
+                                          <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-[#fff0dd] font-mono text-[11px] font-extrabold text-[#8d3f1c] transition group-hover:bg-[#253248] group-hover:text-white">
+                                            {idx + 1}
+                                          </span>
+                                          <div className="min-w-0 flex-1">
+                                            <div className="line-clamp-1 text-xs font-bold text-[#1d283a]">
+                                              {c.doc_title}
+                                            </div>
+                                            <div className="mt-0.5 line-clamp-1 text-[11px] text-[#596272]">
+                                              {c.section_hierarchy}
+                                            </div>
+                                            <div className="mt-1 inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-[#8d3f1c]">
+                                              <span>Trang {c.page_number}</span>
+                                              <span className="text-[#c8bfb0]">·</span>
+                                              <span className="group-hover:underline">
+                                                Xem đoạn trích →
+                                              </span>
+                                            </div>
+                                          </div>
+                                        </button>
+                                      ))}
+                                    </div>
                                   </div>
                                 )}
 
+                                {/* Clean Footer Actions & Optional Trace Toggle */}
                                 {resp && !turn.isStreaming && (
-                                  <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-[#596272]">
-                                    {turn.rating ? (
-                                      <span role="status" className="font-medium text-[#246447]">
-                                        Đã ghi nhận đánh giá. Cảm ơn bạn!
-                                      </span>
-                                    ) : (
-                                      <>
-                                        <span>Câu trả lời có hữu ích?</span>
-                                        <button
-                                          disabled={ratingBusy}
-                                          onClick={() => void rate(turn, 1)}
-                                          aria-label="Hữu ích"
-                                          title="Hữu ích"
-                                          className="grid size-11 place-items-center rounded-lg border border-[#e6e2dc] text-[#222c3d] transition hover:bg-[#fff0dd]"
+                                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#f3efe7] pt-3">
+                                    <div className="flex items-center gap-1.5 text-xs text-[#596272]">
+                                      {turn.rating ? (
+                                        <span
+                                          role="status"
+                                          className="inline-flex items-center gap-1 rounded-full bg-[#e8f3ec] px-2.5 py-1 font-semibold text-[#246447]"
                                         >
-                                          <EduIcon name="up" size={17} />
-                                        </button>
-                                        <button
-                                          disabled={ratingBusy}
-                                          onClick={() => void rate(turn, -1)}
-                                          aria-label="Chưa hữu ích"
-                                          title="Chưa hữu ích"
-                                          className="grid size-11 place-items-center rounded-lg border border-[#e6e2dc] text-[#222c3d] transition hover:bg-[#fff0dd]"
-                                        >
-                                          <EduIcon name="down" size={17} />
-                                        </button>
-                                      </>
+                                          <CheckCircle2 className="h-3.5 w-3.5" />
+                                          Cảm ơn đánh giá của bạn!
+                                        </span>
+                                      ) : (
+                                        <>
+                                          <span className="mr-1 font-medium">Hữu ích?</span>
+                                          <button
+                                            type="button"
+                                            disabled={ratingBusy}
+                                            onClick={() => void rate(turn, 1)}
+                                            aria-label="Hữu ích"
+                                            title="Câu trả lời hữu ích"
+                                            className="grid size-8 place-items-center rounded-lg border border-[#e8e2d8] text-[#434e60] transition hover:border-[#c4e2d0] hover:bg-[#e8f3ec] hover:text-[#246447]"
+                                          >
+                                            <EduIcon name="up" size={15} />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={ratingBusy}
+                                            onClick={() => void rate(turn, -1)}
+                                            aria-label="Chưa hữu ích"
+                                            title="Câu trả lời chưa hữu ích"
+                                            className="grid size-8 place-items-center rounded-lg border border-[#e8e2d8] text-[#434e60] transition hover:border-[#edc1b1] hover:bg-[#fff4ee] hover:text-[#8c331f]"
+                                          >
+                                            <EduIcon name="down" size={15} />
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
+
+                                    {hasTrace && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setExpandedTraces((prev) => ({
+                                            ...prev,
+                                            [turn.id]: !prev[turn.id],
+                                          }))
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-[#606b7b] transition hover:bg-[#f7f3ec] hover:text-[#1d283a]"
+                                      >
+                                        <span>
+                                          Chi tiết tra cứu ({turn.liveSteps.length} bước)
+                                        </span>
+                                        {traceOpen ? (
+                                          <ChevronUp className="h-3.5 w-3.5" />
+                                        ) : (
+                                          <ChevronDown className="h-3.5 w-3.5" />
+                                        )}
+                                      </button>
                                     )}
                                   </div>
+                                )}
+
+                                {traceOpen && hasTrace && (
+                                  <PipelineStepper
+                                    steps={turn.liveSteps}
+                                    graphPaths={resp?.graph_paths}
+                                    isStreaming={turn.isStreaming}
+                                  />
                                 )}
                               </>
                             )}
