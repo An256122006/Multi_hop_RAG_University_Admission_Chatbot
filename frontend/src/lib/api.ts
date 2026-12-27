@@ -10,7 +10,9 @@ import {
 import type {
   AdminOverviewData,
   AuthTokenResponse,
+  CalculationResult,
   ChatResponse,
+  CitationItem,
   DetailedFeedbackItem,
   DocumentParentChunk,
   FailoverEvent,
@@ -173,6 +175,48 @@ export async function fetchMyChatHistory(): Promise<
     ttft_ms: number;
     created_at: string;
   }>;
+}
+
+export interface PersistedChatTurn {
+  chat_log_id: string;
+  question: string;
+  rewritten_question: string;
+  route: "single_hop" | "multi_hop" | "out_of_scope";
+  sub_queries: string[];
+  answer: string;
+  citations: CitationItem[];
+  calculations: CalculationResult[];
+  provider_name: string;
+  model_name: string;
+  ttft_ms: number;
+  total_latency_ms: number;
+  cache_hit: boolean;
+  rating?: 1 | -1 | null;
+  created_at: string;
+}
+
+export interface PersistedChatSession {
+  session_id: string;
+  title: string;
+  updated_at: string;
+  turns: PersistedChatTurn[];
+}
+
+export async function fetchMyChatSessions(limit = 150): Promise<PersistedChatSession[]> {
+  const res = await authFetch(`/api/auth/my-sessions?limit=${limit}`, { cache: "no-store" });
+  const data = await handleJson<{ sessions: PersistedChatSession[] }>(res);
+  return data.sessions ?? [];
+}
+
+export async function deleteMyChatSession(sessionId: string): Promise<{
+  ok: boolean;
+  session_id: string;
+  deleted_count: number;
+}> {
+  const res = await authFetch(`/api/auth/my-sessions/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+  });
+  return handleJson(res);
 }
 
 // ============================================================================

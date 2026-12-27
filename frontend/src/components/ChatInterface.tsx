@@ -11,13 +11,17 @@ import {
   ChevronUp,
   Copy,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import {
+  deleteMyChatSession,
   fetchCurrentUser,
+  fetchMyChatSessions,
   fetchPublicDocuments,
   fetchPublicModels,
   streamChat,
   submitFeedback,
+  type PersistedChatSession,
   type PublicLibrarySource,
 } from "@/lib/api";
 import { getStoredUser, resolveAvatarUrl } from "@/lib/auth";
@@ -48,6 +52,101 @@ type Thread = {
   sessionId: string;
   turns: Turn[];
 };
+
+const MAX_STORED_THREADS = 30;
+
+function threadsStorageKey(scope: string): string {
+  return `eduguide_chat_threads_${scope}`;
+}
+
+function activeThreadStorageKey(scope: string): string {
+  return `eduguide_chat_active_${scope}`;
+}
+
+function readStoredThreads(scope: string): Thread[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(threadsStorageKey(scope));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Thread[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((t) => t && typeof t.sessionId === "string" && Array.isArray(t.turns) && t.turns.length > 0)
+      .map((t) => ({
+        id: t.sessionId,
+        sessionId: t.sessionId,
+        turns: t.turns.map((turn) => ({
+          ...turn,
+          isStreaming: false,
+          liveSteps: Array.isArray(turn.liveSteps) ? turn.liveSteps : [],
+        })),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredThreads(scope: string, threads: Thread[], activeId: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    const clean = threads
+      .filter((t) => t.turns.some((turn) => Boolean(turn.answer) || Boolean(turn.error)))
+      .slice(0, MAX_STORED_THREADS)
+      .map((t) => ({
+        id: t.sessionId,
+        sessionId: t.sessionId,
+        turns: t.turns.map((turn) => ({
+          ...turn,
+          isStreaming: false,
+        })),
+      }));
+    localStorage.setItem(threadsStorageKey(scope), JSON.stringify(clean));
+    if (activeId) {
+      localStorage.setItem(activeThreadStorageKey(scope), activeId);
+    } else {
+      localStorage.removeItem(activeThreadStorageKey(scope));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function mapPersistedSessionToThread(sess: PersistedChatSession): Thread {
+  return {
+    id: sess.session_id,
+    sessionId: sess.session_id,
+    turns: sess.turns.map((t) => ({
+      id: t.chat_log_id,
+      question: t.question,
+      answer: t.answer,
+      isStreaming: false,
+      liveSteps: [],
+      rating: t.rating === 1 || t.rating === -1 ? t.rating : undefined,
+      response: {
+        chat_log_id: t.chat_log_id,
+        session_id: sess.session_id,
+        question: t.question,
+        rewritten_question: t.rewritten_question,
+        route: t.route,
+        sub_queries: t.sub_queries ?? [],
+        answer: t.answer,
+        citations: t.citations ?? [],
+        calculations: t.calculations ?? [],
+        graph_paths: [],
+        pipeline_steps: [],
+        provider_id: null,
+        provider_name: t.provider_name,
+        model_name: t.model_name,
+        failover_triggered: false,
+        failover_attempts: [],
+        cache_hit: t.cache_hit,
+        ttft_ms: t.ttft_ms,
+        total_latency_ms: t.total_latency_ms,
+        prompt_version: "v1.0.0",
+      },
+    })),
+  };
+}
 
 function ExpandableCitation({
   source,
@@ -135,6 +234,9 @@ export default function ChatInterface() {
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [storageScope, setStorageScope] = useState<string>("guest");
+  const [historyHydrated, setHistoryHydrated] = useState(false);
+  const [historySyncing, setHistorySyncing] = useState(false);
   const [modelSummary, setModelSummary] = useState<{
     active_count: number;
     total_configured: number;
@@ -146,15 +248,102 @@ export default function ChatInterface() {
   const activeThread = threads.find((t) => t.id === activeId) ?? null;
   const turns = activeThread?.turns ?? [];
 
+  // Hydrate immediately from scoped localStorage, then sync from Supabase if authenticated
   useEffect(() => {
-    setCurrentUser(getStoredUser());
-    fetchCurrentUser().then((u) => setCurrentUser(u));
+    let cancelled = false;
+
+    const cachedUser = getStoredUser();
+    const initialScope = cachedUser ? `user_${cachedUser.id}` : "guest";
+    setCurrentUser(cachedUser);
+    setStorageScope(initialScope);
+
+    const cachedThreads = readStoredThreads(initialScope);
+    const cachedActive =
+      typeof window !== "undefined"
+        ? localStorage.getItem(activeThreadStorageKey(initialScope))
+        : null;
+    if (cachedThreads.length > 0) {
+      setThreads(cachedThreads);
+      if (cachedActive && cachedThreads.some((t) => t.id === cachedActive)) {
+        setActiveId(cachedActive);
+      }
+    }
+    setHistoryHydrated(true);
+
+    fetchCurrentUser().then(async (user) => {
+      if (cancelled) return;
+      setCurrentUser(user);
+      const nextScope = user ? `user_${user.id}` : "guest";
+      setStorageScope(nextScope);
+
+      if (!user) {
+        if (nextScope !== initialScope) {
+          const guestThreads = readStoredThreads("guest");
+          const guestActive = localStorage.getItem(activeThreadStorageKey("guest"));
+          setThreads(guestThreads);
+          setActiveId(
+            guestActive && guestThreads.some((t) => t.id === guestActive) ? guestActive : null
+          );
+        }
+        return;
+      }
+
+      setHistorySyncing(true);
+      try {
+        const sessions = await fetchMyChatSessions(150);
+        if (cancelled) return;
+        const remoteThreads = sessions
+          .filter((s) => s.turns && s.turns.length > 0)
+          .map(mapPersistedSessionToThread);
+
+        setThreads((prev) => {
+          // Preserve any currently streaming turn that hasn't finished saving yet
+          const streamingOnly = prev.filter(
+            (t) =>
+              t.turns.some((turn) => turn.isStreaming) &&
+              !remoteThreads.some((r) => r.sessionId === t.sessionId)
+          );
+          return [...streamingOnly, ...remoteThreads];
+        });
+
+        const savedActive = localStorage.getItem(activeThreadStorageKey(nextScope));
+        setActiveId((prevActive) => {
+          const target = prevActive ?? savedActive;
+          if (target && remoteThreads.some((t) => t.id === target)) {
+            return target;
+          }
+          return prevActive;
+        });
+      } catch {
+        // Keep cached threads gracefully on transient network error
+      } finally {
+        if (!cancelled) setHistorySyncing(false);
+      }
+    });
+
     fetchPublicModels()
-      .then((res) =>
-        setModelSummary({ active_count: res.active_count, total_configured: res.total_configured })
-      )
+      .then((res) => {
+        if (!cancelled) {
+          setModelSummary({
+            active_count: res.active_count,
+            total_configured: res.total_configured,
+          });
+        }
+      })
       .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  // Persist thread history & active selection to scoped localStorage whenever updated
+  useEffect(() => {
+    if (!historyHydrated) return;
+    const isAnyStreaming = threads.some((t) => t.turns.some((turn) => turn.isStreaming));
+    if (isAnyStreaming) return;
+    writeStoredThreads(storageScope, threads, activeId);
+  }, [threads, activeId, storageScope, historyHydrated]);
 
   useEffect(() => {
     if (view === "chat" && turns.length) {
@@ -201,8 +390,10 @@ export default function ChatInterface() {
     if (!question || busy) return;
 
     const existingThread = threads.find((t) => t.id === activeId);
-    const threadId = existingThread?.id ?? `thr_${Date.now()}`;
-    const sessionId = existingThread?.sessionId ?? `sess_${Math.random().toString(36).slice(2, 10)}`;
+    const sessionId =
+      existingThread?.sessionId ??
+      `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const threadId = existingThread?.id ?? sessionId;
     const turnId = retryTurnId ?? `turn_${Date.now()}`;
 
     const history = (existingThread?.turns ?? [])
@@ -229,13 +420,13 @@ export default function ChatInterface() {
         isStreaming: true,
         liveSteps: [],
       };
-      setThreads((items) =>
-        existingThread
-          ? items.map((item) =>
-              item.id === threadId ? { ...item, turns: [...item.turns, newTurn] } : item
-            )
-          : [{ id: threadId, sessionId, turns: [newTurn] }, ...items]
-      );
+      setThreads((items) => {
+        if (!existingThread) {
+          return [{ id: threadId, sessionId, turns: [newTurn] }, ...items];
+        }
+        const updated = { ...existingThread, turns: [...existingThread.turns, newTurn] };
+        return [updated, ...items.filter((item) => item.id !== threadId)];
+      });
     }
 
     setActiveId(threadId);
@@ -319,6 +510,22 @@ export default function ChatInterface() {
     }
   }
 
+  async function removeThread(thread: Thread) {
+    if (busy && activeId === thread.id) return;
+    setThreads((items) => items.filter((item) => item.id !== thread.id));
+    if (activeId === thread.id) {
+      setActiveId(null);
+      setNotice("");
+    }
+    if (currentUser) {
+      try {
+        await deleteMyChatSession(thread.sessionId);
+      } catch {
+        // Non-blocking if session only existed locally
+      }
+    }
+  }
+
   const visibleSources = library.filter(
     (source) => category === "all" || source.category === category
   );
@@ -376,30 +583,58 @@ export default function ChatInterface() {
 
         <div className="mb-5 min-h-0 flex-1 overflow-y-auto">
           <p className="mb-2 px-3 text-xs font-bold tracking-[.15em] text-[#b9c5d4]">
-            LỊCH SỬ PHIÊN NÀY
+            LỊCH SỬ TRÒ CHUYỆN
           </p>
-          {threads.length === 0 ? (
+          {historySyncing && threads.length === 0 ? (
+            <p className="flex items-center gap-2.5 px-3 py-2 text-sm leading-relaxed text-[#b9c5d4]">
+              <EduIcon name="clock" size={17} /> Đang tải lịch sử…
+            </p>
+          ) : threads.length === 0 ? (
             <p className="flex gap-2.5 px-3 py-2 text-sm leading-relaxed text-[#b9c5d4]">
               <EduIcon name="clock" size={17} /> Chưa có cuộc trò chuyện
             </p>
           ) : (
-            threads.map((thread) => (
-              <button
-                key={thread.id}
-                onClick={() => {
-                  setActiveId(thread.id);
-                  setView("chat");
-                  setMenu(false);
-                  setNotice("");
-                  setPrompt("");
-                }}
-                aria-pressed={activeId === thread.id && view === "chat"}
-                className={`${navClass} ${activeId === thread.id && view === "chat" ? "bg-[#344158]" : ""}`}
-              >
-                <EduIcon name="chat" size={17} />
-                <span className="truncate">{thread.turns[0]?.question}</span>
-              </button>
-            ))
+            <div className="space-y-1">
+              {threads.map((thread) => {
+                const isActive = activeId === thread.id && view === "chat";
+                return (
+                  <div
+                    key={thread.id}
+                    className={`group flex items-center gap-1 rounded-lg transition hover:bg-[#293549] ${
+                      isActive ? "bg-[#344158]" : ""
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveId(thread.id);
+                        setView("chat");
+                        setMenu(false);
+                        setNotice("");
+                        setPrompt("");
+                      }}
+                      aria-pressed={isActive}
+                      className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 px-3 text-left text-sm font-medium text-[#e5e9ef]"
+                    >
+                      <EduIcon name="chat" size={16} className="shrink-0 text-[#b9c5d4]" />
+                      <span className="truncate">{thread.turns[0]?.question}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void removeThread(thread);
+                      }}
+                      title="Xóa cuộc trò chuyện"
+                      aria-label="Xóa cuộc trò chuyện"
+                      className="mr-1.5 grid size-7 shrink-0 place-items-center rounded-md text-[#95a3b8] opacity-70 transition hover:bg-[#3f4e68] hover:text-[#ffb4a2] group-hover:opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
 

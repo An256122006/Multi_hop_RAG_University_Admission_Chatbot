@@ -86,7 +86,21 @@ export async function refreshAccessToken(): Promise<string | null> {
   return refreshInFlight;
 }
 
-/** Fetch wrapper injecting Bearer JWT access token with transparent 401 refresh retry. */
+function isTokenExpiringSoon(token: string, bufferSeconds = 60): boolean {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return true;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    if (typeof payload.exp !== "number") return false;
+    return payload.exp * 1000 <= Date.now() + bufferSeconds * 1000;
+  } catch {
+    return false;
+  }
+}
+
+/** Fetch wrapper injecting Bearer JWT access token with proactive & 401 refresh retry. */
 export async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const url = path.startsWith("http") ? path : `${API_BASE}${path}`;
   const buildHeaders = (token: string | null) => {
@@ -98,6 +112,11 @@ export async function authFetch(path: string, init: RequestInit = {}): Promise<R
   };
 
   let token = getAccessToken();
+  if ((!token || isTokenExpiringSoon(token)) && getRefreshToken()) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) token = refreshed;
+  }
+
   let res = await fetch(url, { ...init, headers: buildHeaders(token) });
 
   if (res.status === 401 && getRefreshToken()) {

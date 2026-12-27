@@ -138,6 +138,29 @@ def test_auth_jwt_rotation_avatar_rbac_and_admin_workflows(tmp_path: Path):
         assert hist.status_code == 200
         assert len(hist.json()["items"]) == 2
 
+        # 5b. Student fetches persisted grouped chat sessions (with citations, calculations & ratings) and deletes one
+        sess_res = client.get("/api/auth/my-sessions", headers=student_headers)
+        assert sess_res.status_code == 200
+        sessions = sess_res.json()["sessions"]
+        assert len(sessions) >= 1
+        first_sess = sessions[0]
+        assert first_sess["session_id"]
+        assert len(first_sess["turns"]) >= 1
+        assert any(t["rating"] == -1 for s in sessions for t in s["turns"])
+
+        # Add a dedicated throwaway session to test deletion without affecting admin analytics assertions below
+        throwaway_chat = client.post(
+            "/api/chat",
+            headers=student_headers,
+            json={"question": "Điểm chuẩn ngành CNTT PTIT năm 2025 là bao nhiêu?", "session_id": "sess_to_delete", "use_cache": False},
+        )
+        assert throwaway_chat.status_code == 200
+        del_res = client.delete("/api/auth/my-sessions/sess_to_delete", headers=student_headers)
+        assert del_res.status_code == 200
+        assert del_res.json()["deleted_count"] == 1
+        after_sessions = client.get("/api/auth/my-sessions", headers=student_headers).json()["sessions"]
+        assert all(s["session_id"] != "sess_to_delete" for s in after_sessions)
+
         # 6. Logout revokes active refresh token
         assert client.post("/api/auth/logout", json={"refresh_token": new_refresh}).status_code == 200
         assert client.post("/api/auth/refresh", json={"refresh_token": new_refresh}).status_code == 401
