@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Database,
   Eye,
@@ -115,8 +116,15 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
       fd.append("doc_type", docType);
       fd.append("academic_year", academicYear);
       const summary = await uploadDocument(token, fd);
+      const ocrNote =
+        summary.ocr_pages && summary.ocr_pages > 0
+          ? `, nhận dạng OCR ${summary.ocr_pages} trang`
+          : "";
+      const charsNote = summary.extracted_chars
+        ? `${summary.extracted_chars.toLocaleString("vi-VN")} ký tự (${summary.page_count ?? 1} trang${ocrNote})`
+        : `${summary.page_count ?? 1} trang`;
       setStatusMsg(
-        `Nạp thành công! Tổng Parent Chunks: ${summary.total_parent_chunks}, Child Chunks: ${summary.total_child_chunks}, Graph Nodes: ${summary.graph_nodes}.`
+        `Nạp thành công ${summary.doc_id ?? ""}! Đã chuyển thành ${charsNote} → ${summary.doc_parent_chunks ?? 0} Parent / ${summary.doc_child_chunks ?? 0} Child Chunks (Toàn kho: ${summary.total_parent_chunks}P / ${summary.total_child_chunks}C, Graph: ${summary.graph_nodes} nodes).`
       );
       setFile(null);
       setDocTitle("");
@@ -138,8 +146,12 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
       const fd = new FormData();
       fd.append("file", replaceFile);
       const summary = await replaceDocument(token, docId, fd);
+      const ocrNote =
+        summary.ocr_pages && summary.ocr_pages > 0
+          ? `, OCR ${summary.ocr_pages} trang`
+          : "";
       setStatusMsg(
-        `Đã thay thế văn bản ${docId} và lập chỉ mục lại thành công (${summary.elapsed_ms}ms)!`
+        `Đã thay thế ${docId}: trích xuất ${(summary.extracted_chars ?? 0).toLocaleString("vi-VN")} ký tự (${summary.page_count ?? 1} trang${ocrNote}) → ${summary.doc_parent_chunks ?? 0}P / ${summary.doc_child_chunks ?? 0}C trong ${Math.round(summary.elapsed_ms)}ms.`
       );
       setReplacingId(null);
       setReplaceFile(null);
@@ -236,10 +248,11 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
           <div>
             <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#222c3d]">
               <FileUp className="h-4 w-4 text-[#9a4524]" />
-              Nạp mới &amp; Cập nhật Văn bản (PDF, DOCX, Markdown, HTML)
+              Nạp mới &amp; Cập nhật Văn bản (Tự động chuyển mọi tệp về chữ &amp; OCR)
             </h3>
             <p className="mt-0.5 text-xs text-[#596272]">
-              Tự động tách mục, giữ số trang gốc và cập nhật kho tri thức.
+              Hỗ trợ PDF (kể cả bản scan), ảnh chụp, Word, Excel, PowerPoint, CSV, HTML, JSON, RTF,
+              Markdown, TXT... Tự động nhận dạng chữ (OCR), tách mục, giữ số trang và đưa vào Kho tài liệu.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -289,12 +302,15 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
             {file ? `Đã chọn tệp: ${file.name} (${(file.size / 1024).toFixed(1)} KB)` : "Kéo thả tệp vào đây hoặc bấm để chọn tệp văn bản"}
           </span>
           <span className="mt-0.5 text-[11px] text-[#596272]">
-            Hỗ trợ .pdf, .docx, .md, .html, .txt
+            PDF / PDF scan, ảnh (PNG, JPG, WEBP, TIFF), Word (.docx), Excel (.xlsx, .xls, .csv),
+            PowerPoint (.pptx), HTML, JSON, XML, RTF, EPUB, Markdown, TXT...
           </span>
           <input
             type="file"
-            accept=".pdf,.docx,.md,.markdown,.txt,.html,.htm"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null);
+              e.target.value = "";
+            }}
             className="hidden"
           />
         </label>
@@ -336,7 +352,15 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
           </div>
         </div>
 
-        <div className="mt-4 flex justify-end">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          {uploading ? (
+            <span className="text-xs text-[#596272]">
+              Đang chuyển đổi tệp sang văn bản và lập chỉ mục (PDF scan / ảnh chạy OCR có thể mất
+              30 giây – 2 phút)...
+            </span>
+          ) : (
+            <span />
+          )}
           <button
             type="submit"
             disabled={!file || uploading}
@@ -347,7 +371,7 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
             ) : (
               <FileUp className="h-3.5 w-3.5" />
             )}
-            Tải lên &amp; Lập chỉ mục ngay
+            {uploading ? "Đang xử lý & nhận dạng chữ..." : "Tải lên & Lập chỉ mục ngay"}
           </button>
         </div>
 
@@ -435,7 +459,6 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
                         <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-[#e6c099] bg-[#fff9ed] p-2">
                           <input
                             type="file"
-                            accept=".pdf,.docx,.md,.markdown,.txt,.html,.htm"
                             onChange={(e) => setReplaceFile(e.target.files?.[0] ?? null)}
                             className="max-w-[200px] text-[11px]"
                           />
@@ -451,18 +474,25 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                          (d.index_status ?? "indexed") === "indexed"
-                            ? "bg-[#e8f3ec] text-[#246447]"
-                            : "bg-[#fff4ee] text-[#8c331f]"
-                        }`}
-                      >
-                        <CheckCircle2 className="h-3 w-3" />
-                        {(d.index_status ?? "indexed") === "indexed"
-                          ? "Đã lập chỉ mục"
-                          : d.index_status}
-                      </span>
+                      {d.parent_chunk_count === 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#fff4ee] px-2.5 py-0.5 text-[11px] font-semibold text-[#8c331f]">
+                          <AlertTriangle className="h-3 w-3" />
+                          Chưa có chữ (0 chunk)
+                        </span>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            (d.index_status ?? "indexed") === "indexed"
+                              ? "bg-[#e8f3ec] text-[#246447]"
+                              : "bg-[#fff4ee] text-[#8c331f]"
+                          }`}
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          {(d.index_status ?? "indexed") === "indexed"
+                            ? "Đã lập chỉ mục"
+                            : d.index_status}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-mono text-[#222c3d]">
                       {d.page_count} tr ·{" "}

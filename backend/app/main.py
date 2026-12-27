@@ -15,6 +15,7 @@ from app.core.database import Database
 from app.core.security import KeyCipher
 from app.core.supabase_client import SupabaseAdminClient
 from app.core.telemetry import init_telemetry
+from app.ingestion.ocr import VisionOCR
 from app.ingestion.pipeline import IngestionPipeline
 from app.llm.provider_store import LLMProviderStore
 from app.llm.router import ResilientLLMRouter
@@ -97,6 +98,7 @@ def build_container(settings: Settings) -> AppContainer:
         processed_dir=processed_dir,
         sb=sb,
         documents_bucket=settings.supabase_documents_bucket,
+        ocr=VisionOCR(provider_store),
     )
 
     reranker = Reranker(

@@ -11,14 +11,22 @@ from app.core.database import Database
 from app.core.supabase_client import SupabaseAdminClient
 from app.ingestion.chunker import ChunkRecord, chunk_document
 from app.ingestion.graph_builder import build_knowledge_graph
-from app.ingestion.parsers import compute_file_checksum, parse_document
+from app.ingestion.ocr import VisionOCR
+from app.ingestion.parsers import (
+    SUPPORTED_EXTENSIONS,
+    DocumentExtractionError,
+    compute_file_checksum,
+    parse_document,
+)
 from app.models.schemas import IngestSummaryOut
 from app.rag.graph_rag import GraphRAGRetriever
 from app.rag.vector_store import HybridVectorStore, ParentDocumentStore
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_EXTENSIONS = {".md", ".markdown", ".txt", ".pdf", ".docx", ".html", ".htm"}
+__all__ = ["SUPPORTED_EXTENSIONS", "DocumentExtractionError", "IngestionPipeline"]
+
+MIN_DOCUMENT_CHARS = 20
 
 
 class IngestionPipeline:
@@ -35,8 +43,10 @@ class IngestionPipeline:
         processed_dir: Path,
         sb: SupabaseAdminClient | None = None,
         documents_bucket: str = "documents",
+        ocr: VisionOCR | None = None,
     ) -> None:
         self.db = db
+        self.ocr = ocr
         self.sb = sb or SupabaseAdminClient()
         self.documents_bucket = documents_bucket
         self.vector_store = vector_store
@@ -195,7 +205,10 @@ class IngestionPipeline:
                 skipped += 1
                 continue
             try:
-                parsed = parse_document(path)
+                parsed = parse_document(path, ocr=self.ocr)
+                if parsed.total_chars < MIN_DOCUMENT_CHARS:
+                    logger.warning("Skipping %s: no extractable text", path.name)
+                    continue
                 all_parsed.append(parsed)
                 processed += 1
             except Exception as exc:
@@ -272,8 +285,13 @@ class IngestionPipeline:
         content_type: str = "application/octet-stream",
     ) -> IngestSummaryOut:
         t0 = time.perf_counter()
-        parsed = parse_document(path, overrides=overrides)
+        parsed = parse_document(path, overrides=overrides, ocr=self.ocr)
         parents, children = chunk_document(parsed)
+        if parsed.total_chars < MIN_DOCUMENT_CHARS or not children:
+            raise DocumentExtractionError(
+                f"Không trích xuất được nội dung chữ từ tệp '{path.name}'. "
+                "Tệp có thể rỗng, bị hỏng hoặc chỉ chứa hình ảnh không đọc được."
+            )
 
         # Persist uploaded/replaced source file into Supabase Storage `documents` bucket
         storage_path: str | None = None
@@ -335,6 +353,12 @@ class IngestionPipeline:
             graph_nodes=self.graph_retriever.graph.number_of_nodes(),
             graph_edges=self.graph_retriever.graph.number_of_edges(),
             elapsed_ms=round((time.perf_counter() - t0) * 1000, 1),
+            doc_id=parsed.doc_id,
+            page_count=len(parsed.pages),
+            extracted_chars=parsed.total_chars,
+            ocr_pages=int(parsed.extra_meta.get("ocr_pages", 0) or 0),
+            doc_parent_chunks=len(parents),
+            doc_child_chunks=len(children),
         )
 
     def delete_document(self, doc_id: str) -> bool:

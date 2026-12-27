@@ -161,6 +161,22 @@ export interface IndexedDocument {
   indexed_at: string;
 }
 
+export interface IngestSummary {
+  documents_processed: number;
+  documents_skipped: number;
+  total_parent_chunks: number;
+  total_child_chunks: number;
+  graph_nodes: number;
+  graph_edges: number;
+  elapsed_ms: number;
+  doc_id?: string | null;
+  page_count?: number;
+  extracted_chars?: number;
+  ocr_pages?: number;
+  doc_parent_chunks?: number;
+  doc_child_chunks?: number;
+}
+
 export type UserRole = "admin" | "student";
 
 export interface UserProfile {

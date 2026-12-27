@@ -17,6 +17,7 @@ import type {
   DocumentParentChunk,
   FailoverEvent,
   IndexedDocument,
+  IngestSummary,
   KnowledgeGraphData,
   LLMProvider,
   PipelineStepLog,
@@ -459,7 +460,7 @@ export async function fetchDocuments(token?: string): Promise<IndexedDocument[]>
 export async function uploadDocument(
   token: string,
   formData: FormData
-): Promise<Record<string, unknown>> {
+): Promise<IngestSummary> {
   const res = await authFetch("/api/admin/documents/upload", {
     method: "POST",
     headers: adminHeaders(token, false),
@@ -472,7 +473,7 @@ export async function replaceDocument(
   token: string,
   docId: string,
   formData: FormData
-): Promise<Record<string, unknown>> {
+): Promise<IngestSummary> {
   const res = await authFetch(`/api/admin/documents/${encodeURIComponent(docId)}/replace`, {
     method: "POST",
     headers: adminHeaders(token, false),
@@ -484,7 +485,7 @@ export async function replaceDocument(
 export async function reindexDocuments(
   token: string,
   force = false
-): Promise<Record<string, unknown>> {
+): Promise<IngestSummary> {
   const res = await authFetch(`/api/admin/documents/reindex?force=${force}`, {
     method: "POST",
     headers: adminHeaders(token),

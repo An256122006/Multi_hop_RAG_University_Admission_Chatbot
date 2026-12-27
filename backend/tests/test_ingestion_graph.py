@@ -52,3 +52,118 @@ def test_parse_chunk_and_graph_multihop_ptit_corpus(tmp_path: Path):
     doc_ids = {c.doc_id for c in chunks}
     # Must pull across multiple independent PTIT documents!
     assert len(doc_ids) >= 2
+
+
+class _FakeOCR:
+    available = True
+
+    def __init__(self, reply: str = "# Quyết định tuyển sinh 2026\nChỉ tiêu ngành CNTT là 700 sinh viên."):
+        self.reply = reply
+        self.calls = 0
+
+    def transcribe_images(self, images: list[bytes]) -> list[str]:
+        self.calls += len(images)
+        return [self.reply for _ in images]
+
+
+def test_universal_parsers_and_ocr(tmp_path: Path):
+    import fitz
+    import openpyxl
+    import pytest
+    from docx import Document
+    from PIL import Image
+    from pptx import Presentation
+
+    from app.ingestion.parsers import DocumentExtractionError
+
+    # 1. DOCX
+    docx_p = tmp_path / "thong_bao.docx"
+    d = Document()
+    d.add_heading("Quy định học phí 2026", level=1)
+    d.add_paragraph("Học phí tín chỉ dự kiến 1.100.000 đồng.")
+    t = d.add_table(rows=2, cols=2)
+    t.cell(0, 0).text = "Ngành"
+    t.cell(0, 1).text = "Chỉ tiêu"
+    t.cell(1, 0).text = "CNTT"
+    t.cell(1, 1).text = "700"
+    d.save(str(docx_p))
+    parsed_docx = parse_document(docx_p)
+    assert "Quy định học phí 2026" in parsed_docx.pages[0].content
+    assert "| CNTT | 700 |" in parsed_docx.pages[0].content
+
+    # 2. PPTX
+    pptx_p = tmp_path / "gioi_thieu.pptx"
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[1])
+    slide.shapes.title.text = "Giới thiệu PTIT"
+    slide.placeholders[1].text = "Học viện Công nghệ Bưu chính Viễn thông."
+    prs.save(str(pptx_p))
+    parsed_pptx = parse_document(pptx_p)
+    assert "Giới thiệu PTIT" in parsed_pptx.pages[0].content
+    assert "Bưu chính Viễn thông" in parsed_pptx.pages[0].content
+
+    # 3. XLSX
+    xlsx_p = tmp_path / "diem_chuan.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "2025"
+    ws.append(["Ngành", "Điểm chuẩn"])
+    ws.append(["Khoa học máy tính", 26.5])
+    wb.save(str(xlsx_p))
+    parsed_xlsx = parse_document(xlsx_p)
+    assert "Trang tính: 2025" in parsed_xlsx.pages[0].content
+    assert "| Khoa học máy tính | 26.5 |" in parsed_xlsx.pages[0].content
+
+    # 4. CSV, JSON, RTF, unknown text extension
+    csv_p = tmp_path / "hoc_bong.csv"
+    csv_p.write_text("Loại,Mức hỗ trợ\nXuất sắc,100%\n", encoding="utf-8")
+    assert "| Xuất sắc | 100% |" in parse_document(csv_p).pages[0].content
+
+    json_p = tmp_path / "info.json"
+    json_p.write_text('{"truong": "PTIT", "nam": 2026}', encoding="utf-8")
+    assert '"truong": "PTIT"' in parse_document(json_p).pages[0].content
+
+    rtf_p = tmp_path / "note.rtf"
+    rtf_p.write_text(r"{\rtf1\ansi Thong bao xet tuyen 2026}", encoding="utf-8")
+    assert "Thong bao xet tuyen 2026" in parse_document(rtf_p).pages[0].content
+
+    unknown_txt = tmp_path / "notes.customext"
+    unknown_txt.write_text("Thông tin học vụ PTIT năm 2026.", encoding="utf-8")
+    assert "Thông tin học vụ" in parse_document(unknown_txt).pages[0].content
+
+    # 5. Image OCR
+    img_p = tmp_path / "scan_page.png"
+    Image.new("RGB", (200, 100), color="white").save(str(img_p))
+    ocr = _FakeOCR()
+    parsed_img = parse_document(img_p, ocr=ocr)
+    assert ocr.calls == 1
+    assert "Chỉ tiêu ngành CNTT" in parsed_img.pages[0].content
+    assert parsed_img.extra_meta["ocr_pages"] == 1
+
+    # 6. Scanned (image-only) PDF triggers OCR; without OCR it fails cleanly
+    scanned_pdf = tmp_path / "scanned.pdf"
+    pdf = fitz.open()
+    page = pdf.new_page(width=200, height=200)
+    page.insert_image(fitz.Rect(10, 10, 190, 190), filename=str(img_p))
+    pdf.save(str(scanned_pdf))
+    pdf.close()
+
+    ocr2 = _FakeOCR()
+    parsed_scan = parse_document(scanned_pdf, ocr=ocr2)
+    assert ocr2.calls == 1
+    assert parsed_scan.total_chars > 30
+    parents, children = chunk_document(parsed_scan)
+    assert len(parents) >= 1 and len(children) >= 1
+
+    with pytest.raises(DocumentExtractionError):
+        parse_document(scanned_pdf, ocr=None)
+
+    # 7. Batch OCR marker splitting & 429 Retry-After / daily-quota detection
+    from app.ingestion.ocr import _extract_retry_seconds, _is_daily_quota_error, _split_batch_response
+
+    split = _split_batch_response("===PAGE_1===\nTrang mot\n===PAGE_2===\nTrang hai\n", 2)
+    assert split == ["Trang mot", "Trang hai"]
+    assert _split_batch_response("No markers here", 2) is None
+    assert _extract_retry_seconds(RuntimeError("Please retry in 5.5s."), 0) >= 6.5
+    assert _is_daily_quota_error(RuntimeError("GenerateRequestsPerDayPerProjectPerModel retryDelay: '52523s'"))
+    assert not _is_daily_quota_error(RuntimeError("Please retry in 5.5s."))

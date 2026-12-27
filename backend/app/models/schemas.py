@@ -190,6 +190,13 @@ class IngestSummaryOut(BaseModel):
     graph_nodes: int
     graph_edges: int
     elapsed_ms: float
+    # Per-document details (single-file upload / replace)
+    doc_id: str | None = None
+    page_count: int = 0
+    extracted_chars: int = 0
+    ocr_pages: int = 0
+    doc_parent_chunks: int = 0
+    doc_child_chunks: int = 0
 
 
 # --- Auth, RBAC (admin | student) & Profile ---
