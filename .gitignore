@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/.env*.local
+npm-debug.log*
+
+# Local secrets, SSH keys & runtime databases
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.db
+*.sqlite
+*.sqlite3
+.tmp/
+data/qdrant_local/
+data/uploads/
+data/processed/*.json
+!data/processed/.gitkeep
+eval/results/*.csv
+eval/results/*.png
+eval/results/*.json
+!eval/results/.gitkeep
+
+# Docker / OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

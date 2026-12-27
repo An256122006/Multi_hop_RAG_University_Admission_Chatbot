@@ -1,0 +1,35 @@
+eduguide.trongan.online {
+	encode gzip zstd
+
+	# FastAPI Backend + SSE Streaming (flush immediately for low TTFT!)
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle /health {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	handle /docs* {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	handle /openapi.json {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	# Next.js Standalone Frontend
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
