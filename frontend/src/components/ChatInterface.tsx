@@ -432,11 +432,11 @@ export default function ChatInterface() {
             <EduIcon name="star" size={17} />
           </span>
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-white">Đề tài 16 · PTIT</p>
+            <p className="text-sm font-semibold text-white">PTIT 2025–2026</p>
             <p className="truncate text-xs text-[#b9c5d4]">
-              {modelSummary
-                ? `AI Pool: ${modelSummary.active_count}/${modelSummary.total_configured} online`
-                : "Dự án học thuật"}
+              {modelSummary && modelSummary.active_count > 0
+                ? "Trợ lý AI đang sẵn sàng"
+                : "Tư vấn tuyển sinh & đào tạo"}
             </p>
           </div>
         </div>
@@ -543,8 +543,8 @@ export default function ChatInterface() {
                 Kho tài liệu
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-[#596272]">
-                Đọc các đoạn trích tuyển sinh, chương trình đào tạo và quy chế học vụ đã được công
-                khai từ Supabase pgvector.
+                Đọc các đoạn trích tuyển sinh, chương trình đào tạo và quy chế học vụ chính thức của
+                Học viện.
               </p>
 
               <div className="mt-6 flex flex-wrap gap-2" aria-label="Lọc theo chủ đề">
@@ -723,7 +723,7 @@ export default function ChatInterface() {
                               <div className="mb-3 rounded-xl border border-[#cde4d6] bg-[#e8f3ec]/65 p-3 text-xs text-[#1f4d38]">
                                 <div className="flex items-center gap-1.5 font-bold text-[#246447]">
                                   <Calculator className="h-3.5 w-3.5" />
-                                  Tính toán học phí kiểm chứng (Deterministic Calculator)
+                                  Tính toán học phí kiểm chứng
                                 </div>
                                 <div className="mt-1.5 grid gap-1 sm:grid-cols-2">
                                   <div>

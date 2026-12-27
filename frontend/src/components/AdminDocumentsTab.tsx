@@ -171,7 +171,7 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
   };
 
   const handleDelete = async (docId: string) => {
-    if (!confirm(`Xóa văn bản ${docId} khỏi Supabase pgvector & Đồ thị tri thức?`)) return;
+    if (!confirm(`Xóa văn bản ${docId} khỏi kho tri thức?`)) return;
     try {
       await deleteDocument(token, docId);
       await loadDocs();
@@ -239,8 +239,7 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
               Nạp mới &amp; Cập nhật Văn bản (PDF, DOCX, Markdown, HTML)
             </h3>
             <p className="mt-0.5 text-xs text-[#596272]">
-              Hệ thống tự động giữ nguyên phân cấp Chương → Điều → Khoản, số trang gốc và cập nhật
-              GraphRAG + Supabase pgvector.
+              Tự động tách mục, giữ số trang gốc và cập nhật kho tri thức.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

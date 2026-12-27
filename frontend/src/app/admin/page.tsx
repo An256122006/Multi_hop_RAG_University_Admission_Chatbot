@@ -117,8 +117,8 @@ export default function AdminPage() {
   if (checking) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-[#faf9f6] text-sm text-[#596272]">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#9a4524]" /> Đang kiểm tra phiên Quản
-        trị (JWT RBAC)...
+        <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#9a4524]" /> Đang kiểm tra quyền truy
+        cập...
       </main>
     );
   }
@@ -137,16 +137,12 @@ export default function AdminPage() {
             <ShieldAlert className="h-7 w-7" />
           </div>
           <span className="mt-4 inline-block rounded-full bg-[#fff4ee] px-3 py-1 text-xs font-bold text-[#8c331f]">
-            HTTP 403 · PHÂN QUYỀN RBAC
+            KHÔNG CÓ QUYỀN TRUY CẬP
           </span>
           <h1 className="mt-3 text-2xl font-extrabold text-[#222c3d]">Không có quyền Quản trị</h1>
           <p className="mt-2 text-sm leading-relaxed text-[#596272]">
-            Tài khoản <strong>{user.email}</strong> hiện mang vai trò{" "}
-            <code className="rounded bg-[#e7f0fe] px-1.5 py-0.5 font-bold text-[#345990]">
-              student
-            </code>
-            . Chỉ <strong>Quản trị viên (admin)</strong> mới được quản lý AI API Keys, kho tài liệu,
-            phản hồi người dùng và tài khoản hệ thống.
+            Tài khoản <strong>{user.email}</strong> không có quyền quản trị hệ thống. Chỉ{" "}
+            <strong>Quản trị viên</strong> mới có thể truy cập trang này.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-2">
             <Link
@@ -406,10 +402,7 @@ export default function AdminPage() {
               {overview && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#dfd0b4] bg-[#fff9ed] px-3 py-1 text-[11px] font-bold text-[#246447]">
                   <span className="size-2 rounded-full bg-[#246447]" />
-                  {overview.system.vector_store_mode === "supabase_pgvector"
-                    ? "Supabase pgvector Online"
-                    : "Hybrid RAG Online"}{" "}
-                  · {overview.system.documents_indexed} văn bản
+                  Hệ thống sẵn sàng · {overview.system.documents_indexed} văn bản
                 </span>
               )}
             </div>
@@ -417,8 +410,8 @@ export default function AdminPage() {
               Quản trị trợ lý tuyển sinh
             </h1>
             <p className="mt-1.5 max-w-3xl text-sm text-[#4f4a43] sm:text-[15px]">
-              Cập nhật, thay thế văn bản chính thức và lập chỉ mục tăng dần, quản lý AI API Keys tự
-              động failover, phân quyền Admin/Student và theo dõi phản hồi / câu hỏi chưa trả lời được.
+              Cập nhật văn bản chính thức, quản lý mô hình AI, phân quyền tài khoản và theo dõi phản
+              hồi từ người dùng.
             </p>
             <nav className="mt-5 flex flex-wrap gap-2" aria-label="Thao tác nhanh">
               <button

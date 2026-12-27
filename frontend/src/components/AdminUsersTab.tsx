@@ -287,7 +287,7 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
           <div>
             <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#222c3d]">
               <Users className="h-4 w-4 text-[#9a4524]" />
-              Danh sách Tài khoản &amp; Phân quyền RBAC ({filteredUsers.length}/{users.length})
+              Danh sách Tài khoản &amp; Phân quyền ({filteredUsers.length}/{users.length})
             </h3>
             <p className="mt-0.5 text-xs text-[#596272]">
               Chỉ tài khoản <strong>admin</strong> mới được quản lý AI API Keys, nạp/thay thế tài

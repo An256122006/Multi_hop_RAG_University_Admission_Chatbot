@@ -223,9 +223,8 @@ export default function AdminProvidersTab({ token, onChanged }: Props) {
               Chuỗi Tự động Chuyển đổi Đa Mô hình (Zero-Downtime Failover Pool)
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[#596272]">
-              Khi 1 API Key hết quota (402/429), sai key (401/403) hoặc model lỗi/timeout (5xx), hệ
-              thống tự ngắt mạch và đẩy yêu cầu sang model tiếp theo ngay lập tức. Toàn bộ API Key
-              được mã hóa Fernet AES trong SQLite.
+              Khi 1 API Key hết quota (402/429), sai key (401/403) hoặc lỗi/timeout (5xx), hệ thống
+              tự chuyển sang mô hình ưu tiên tiếp theo. Mọi API Key đều được mã hóa trước khi lưu trữ.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -248,7 +247,7 @@ export default function AdminProvidersTab({ token, onChanged }: Props) {
         <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-[#efebe3] bg-[#faf8f4] p-3">
           {activeChain.length === 0 ? (
             <span className="rounded-lg border border-[#e6c099] bg-[#fff4e2] px-3 py-1.5 text-xs font-medium text-[#843e20]">
-              Chưa có AI Key hoạt động — hệ thống đang chạy dự phòng Extractive Grounded Fallback
+              Chưa có AI Key hoạt động — đang trả lời theo chế độ trích xuất từ văn bản gốc
             </span>
           ) : (
             <>
@@ -268,7 +267,7 @@ export default function AdminProvidersTab({ token, onChanged }: Props) {
                 </div>
               ))}
               <div className="rounded-lg border border-[#c9dcf7] bg-[#e7f0fe] px-3 py-1.5 text-xs font-semibold text-[#345990]">
-                Extractive Grounded Fallback (Không bao giờ sập)
+                Dự phòng trích xuất văn bản gốc
               </div>
             </>
           )}

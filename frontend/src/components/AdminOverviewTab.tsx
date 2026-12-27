@@ -77,19 +77,6 @@ export default function AdminOverviewTab({ overview, onNavigate }: Props) {
 
   return (
     <div className="space-y-6">
-      {!isFullSupabase && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[#e6c099] bg-[#fff4e2] px-4 py-3 text-xs text-[#843e20]">
-          <div>
-            <strong>Chế độ dự phòng Local:</strong> Hãy dán{" "}
-            <code className="rounded bg-white px-1.5 py-0.5 font-mono font-bold text-[#222c3d]">
-              SUPABASE_SERVICE_ROLE_KEY
-            </code>{" "}
-            (Secret key từ Supabase Dashboard → Project Settings → API) vào file <code>.env</code>{" "}
-            và khởi động lại Backend để <strong>100% dữ liệu</strong> ghi trực tiếp lên Supabase Cloud.
-          </div>
-        </div>
-      )}
-
       {/* Executive 6-Card KPI Grid (Click to drill down) */}
       <section aria-label="Chỉ số tổng quan hệ thống" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {/* 1. Documents & Supabase pgvector */}
@@ -103,7 +90,7 @@ export default function AdminOverviewTab({ overview, onNavigate }: Props) {
               <Database className="h-5 w-5" />
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-[#e8f3ec] px-2.5 py-0.5 text-[11px] font-bold text-[#246447]">
-              {system.vector_store_mode === "supabase_pgvector" ? "Supabase Live" : "Hybrid Ready"}
+              Đang hoạt động
             </span>
           </div>
           <div className="mt-4 flex items-baseline justify-between">
@@ -270,7 +257,7 @@ export default function AdminOverviewTab({ overview, onNavigate }: Props) {
               <Users className="h-5 w-5" />
             </span>
             <span className="rounded-full bg-[#f8ecd5] px-2.5 py-0.5 text-[11px] font-bold text-[#7c431f]">
-              RBAC Active
+              Đang hoạt động
             </span>
           </div>
           <div className="mt-4 flex items-baseline justify-between">
@@ -456,9 +443,8 @@ export default function AdminOverviewTab({ overview, onNavigate }: Props) {
             <div className="space-y-2.5 p-4">
               {overview.providers_preview.length === 0 ? (
                 <div className="rounded-xl border border-[#e6c099] bg-[#fff4e2] p-3 text-xs text-[#843e20]">
-                  Chưa thêm API Key nào. Hệ thống đang trả lời bằng{" "}
-                  <strong>Extractive Grounded Fallback</strong>. Hãy vào mục{" "}
-                  <strong>AI Models &amp; API Keys</strong> để nạp key OpenRouter / Groq / Gemini.
+                  Chưa có API Key nào được thêm. Vào mục{" "}
+                  <strong>AI Models &amp; API Keys</strong> để cấu hình mô hình AI.
                 </div>
               ) : (
                 overview.providers_preview.map((p) => (
@@ -544,7 +530,7 @@ export default function AdminOverviewTab({ overview, onNavigate }: Props) {
                     isFullSupabase ? "text-[#7ee2a8]" : "text-[#f4ad79]"
                   }`}
                 >
-                  {isFullSupabase ? "100% Supabase Cloud" : "Local Fallback (thiếu Service Key)"}
+                  {isFullSupabase ? "Cloud DB" : "Cục bộ"}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2">

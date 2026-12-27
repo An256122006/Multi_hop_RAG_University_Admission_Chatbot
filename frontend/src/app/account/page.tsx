@@ -69,11 +69,7 @@ export default function AccountPage() {
     try {
       const res = await uploadMyAvatar(file);
       setUser(res.user);
-      setMessage(
-        res.storage_backend === "supabase_storage"
-          ? "Đã tải ảnh đại diện lên Supabase Storage bucket `avatars` thành công!"
-          : "Đã lưu ảnh đại diện thành công (bổ sung SUPABASE_SERVICE_ROLE_KEY vào .env để đẩy lên Supabase Storage Cloud)."
-      );
+      setMessage("Đã cập nhật ảnh đại diện thành công.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Tải ảnh đại diện thất bại.");
     } finally {
@@ -138,7 +134,7 @@ export default function AccountPage() {
               )}
             </div>
             <label
-              title="Đổi ảnh đại diện (lưu trên Supabase Storage)"
+              title="Đổi ảnh đại diện"
               className="absolute -bottom-1 -right-1 grid size-8 cursor-pointer place-items-center rounded-full border border-white bg-[#253248] text-white shadow hover:bg-[#3a4b66]"
             >
               {uploadingAvatar ? (
@@ -165,14 +161,14 @@ export default function AccountPage() {
                     : "bg-[#e8f3ec] text-[#246447]"
                 }`}
               >
-                {user.role === "admin" ? "Quản trị viên (Admin)" : "Người dùng (Student)"}
+                {user.role === "admin" ? "Quản trị viên" : "Sinh viên"}
               </span>
             </div>
             <h1 className="mt-2 break-words text-2xl font-extrabold tracking-tight sm:text-3xl">
               Xin chào, {user.full_name}!
             </h1>
             <p className="mt-1 text-sm text-[#4f4a43]">
-              Phiên đăng nhập bảo vệ bởi JWT Access Token (30 phút) &amp; Refresh Token (7 ngày).
+              Quản lý thông tin cá nhân và theo dõi lịch sử các câu hỏi đã tư vấn.
             </p>
           </div>
         </div>
@@ -195,12 +191,12 @@ export default function AccountPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-bold text-[#596272]">Phân quyền (RBAC)</label>
+              <label className="mb-1 block text-xs font-bold text-[#596272]">Vai trò</label>
               <input
                 type="text"
                 disabled
-                value={user.role.toUpperCase()}
-                className="min-h-11 w-full rounded-xl border border-[#ede8e0] bg-[#faf8f4] px-3.5 font-mono text-sm font-bold text-[#253248]"
+                value={user.role === "admin" ? "Quản trị viên" : "Sinh viên"}
+                className="min-h-11 w-full rounded-xl border border-[#ede8e0] bg-[#faf8f4] px-3.5 text-sm font-bold text-[#253248]"
               />
             </div>
             <div>

@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "EduGuide — Trợ lý tuyển sinh PTIT (Multi-hop RAG)",
+  title: "EduGuide — Trợ lý Tuyển sinh & Đào tạo PTIT",
   description:
-    "Tra cứu tài liệu tuyển sinh, đào tạo và quy chế học vụ PTIT 2025–2026 bằng tiếng Việt với Multi-hop RAG, Supabase pgvector và GraphRAG.",
+    "Tra cứu thông tin tuyển sinh, chương trình đào tạo, học phí và quy chế học vụ PTIT 2025–2026.",
 };
 
 export default function RootLayout({

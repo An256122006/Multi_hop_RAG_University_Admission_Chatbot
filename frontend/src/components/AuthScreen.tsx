@@ -109,13 +109,13 @@ export default function AuthScreen({
             chọn hướng đi sau.
           </p>
           <p className="mt-4 max-w-sm text-base leading-relaxed text-[#ccd5e2]">
-            Đăng nhập bằng Email để lưu lịch sử tư vấn, đồng bộ ảnh đại diện trên Supabase Storage
-            và truy cập đúng quyền hạn (Student / Admin).
+            Đăng nhập để lưu lịch sử hỏi đáp, quản lý hồ sơ cá nhân và tra cứu thông tin tuyển sinh,
+            đào tạo nhanh chóng mọi lúc.
           </p>
         </div>
 
         <p className="hidden text-sm text-[#b9c5d4] lg:block">
-          JWT Access 30 phút · Refresh 7 ngày · RBAC Admin | Student
+          EduGuide · Học viện Công nghệ Bưu chính Viễn thông
         </p>
       </aside>
 
@@ -138,8 +138,8 @@ export default function AuthScreen({
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-[#596272]">
               {isRegister
-                ? "Đăng ký tài khoản Sinh viên/Thí sinh bằng Email, Số điện thoại và Mật khẩu."
-                : "Đăng nhập bằng Email và Mật khẩu (phân quyền tự động Student hoặc Admin)."}
+                ? "Nhập thông tin để tạo tài khoản sử dụng trợ lý tư vấn."
+                : "Nhập email và mật khẩu để tiếp tục."}
             </p>
 
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
@@ -161,7 +161,7 @@ export default function AuthScreen({
                     </div>
                     <div className="min-w-0 flex-1">
                       <label className="block text-xs font-bold text-[#222c3d]">
-                        Ảnh đại diện (lưu trên Supabase Storage)
+                        Ảnh đại diện (tùy chọn)
                       </label>
                       <input
                         type="file"
@@ -300,14 +300,6 @@ export default function AuthScreen({
                 {!busy && <span aria-hidden="true">→</span>}
               </button>
             </form>
-
-            {!isRegister && (
-              <div className="mt-4 rounded-xl border border-[#efdfc4] bg-[#fff9ed] px-3.5 py-2.5 text-xs text-[#596272]">
-                <strong className="text-[#843e20]">Tài khoản Admin mặc định (Demo):</strong>{" "}
-                <code className="font-semibold text-[#222c3d]">admin@ptit.edu.vn</code> ·{" "}
-                <code className="font-semibold text-[#222c3d]">Admin@PTIT2026</code>
-              </div>
-            )}
 
             <p className="mt-4 flex flex-wrap items-center justify-center gap-x-2 text-center text-sm text-[#596272]">
               {isRegister ? "Đã có tài khoản?" : "Chưa có tài khoản?"}{" "}
