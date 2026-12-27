@@ -230,23 +230,24 @@ def build_extractive_fallback_answer(
         calc = calculations[0]
         first_cid = next(iter(citations_lookup.keys()), "C1")
         calc_lines = [
-            f"### Tóm tắt ước tính học phí [{first_cid}]",
-            f"- **Trường hợp áp dụng:** {calc['label']}",
+            f"### Kết quả tổng hợp [{first_cid}]",
+            f"- **Áp dụng cho:** {calc['label']}.",
         ]
         if calc.get("exempt_courses"):
             calc_lines.append(
-                f"- **Học phần Tiếng Anh được miễn toàn khóa ({calc['total_exempt_credits_program']} tín chỉ):** "
+                f"- **Các học phần Tiếng Anh được miễn toàn khóa ({calc['total_exempt_credits_program']} tín chỉ):** "
                 + ", ".join(calc["exempt_courses"])
-                + f" [{first_cid}]"
+                + f" [{first_cid}]."
             )
-        calc_lines.append(f"- **Công thức tính HK1:** `{calc['formula']}`")
         calc_lines.append(
-            f"- **Học phí tín chỉ thực học HK1 ({calc['payable_credits_hk1']} tín chỉ):** **{calc['tuition_only_formatted']}**"
+            f"- **Học phí tín chỉ thực học HK1 ({calc['payable_credits_hk1']} tín chỉ):** "
+            f"**{calc['tuition_only_formatted']}** (tính theo công thức {calc['formula']})."
         )
         if calc.get("exemption_fee_hk1_only_vnd", 0) > 0:
             calc_lines.append(
-                f"- **Tổng chi phí HK1 (kèm lệ phí miễn 1 học phần HK1 — 100.000 VNĐ):** **{calc['total_with_hk1_exemption_fee']}** "
-                f"(hoặc **{calc['total_with_all_exemption_fees']}** nếu nộp hồ sơ xét miễn đồng thời cả {len(calc['exempt_courses'])} học phần tiếng Anh)."
+                f"- **Tổng chi phí HK1 kèm lệ phí xét miễn:** **{calc['total_with_hk1_exemption_fee']}** "
+                f"(miễn 1 học phần HK1 — 100.000 VNĐ) hoặc **{calc['total_with_all_exemption_fees']}** "
+                f"(nếu nộp hồ sơ xét miễn đồng thời cả {len(calc['exempt_courses'])} học phần tiếng Anh)."
             )
         sections.append("\n".join(calc_lines))
 
@@ -263,10 +264,10 @@ def build_extractive_fallback_answer(
 
     for idx, (cid, item) in enumerate(selected):
         title = _short_section_title(item)
-        # Give primary chunk & distinct-document multi-hop chunks generous room so tables stay 100% intact
+        # Give primary & multi-hop chunks clean room; trim_markdown_cleanly preserves started tables intact
         is_primary = idx == 0
         is_distinct_doc = idx > 0 and item.doc_id != selected[0][1].doc_id
-        limit = 1600 if is_primary else (1100 if is_distinct_doc else 750)
+        limit = 1400 if is_primary else (1150 if is_distinct_doc else 800)
         body = _clean_excerpt_for_answer(item, max_chars=limit)
         if not body:
             continue

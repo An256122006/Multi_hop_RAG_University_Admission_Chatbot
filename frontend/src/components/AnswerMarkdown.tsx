@@ -234,7 +234,7 @@ export default function AnswerMarkdown({
         return (
           <code
             key={idx}
-            className="mx-0.5 rounded-md border border-[#eadfce] bg-[#f7f1e7] px-1.5 py-0.5 font-mono text-[0.86em] font-semibold text-[#843e20]"
+            className="mx-0.5 inline break-words whitespace-pre-wrap rounded-md border border-[#eadfce] bg-[#f7f1e7] px-1.5 py-0.5 font-mono text-[0.85em] font-semibold text-[#843e20]"
           >
             {part.slice(1, -1)}
           </code>
@@ -420,18 +420,19 @@ export default function AnswerMarkdown({
             );
 
           case "table":
+            if (block.rows.length === 0) return null;
             return (
               <div
                 key={idx}
-                className="my-2 overflow-x-auto rounded-xl border border-[#e6dfd3] bg-white shadow-[0_1px_4px_#32230a05]"
+                className="my-2 max-w-full overflow-x-auto rounded-xl border border-[#e6dfd3] bg-white shadow-[0_1px_4px_#32230a05]"
               >
-                <table className="w-full border-collapse text-left text-[13px]">
-                  <thead className="bg-[#f8f3ea] text-[12px] font-bold text-[#222c3d]">
+                <table className="w-full border-collapse text-left text-[12.5px]">
+                  <thead className="bg-[#f8f3ea] text-[11.5px] font-bold text-[#222c3d]">
                     <tr>
                       {block.headers.map((h, hIdx) => (
                         <th
                           key={hIdx}
-                          className="border-b border-[#e6dfd3] px-3.5 py-2.5 whitespace-nowrap"
+                          className="border-b border-[#e6dfd3] px-3 py-2 align-bottom leading-snug"
                         >
                           {renderInline(h)}
                         </th>
@@ -444,7 +445,7 @@ export default function AnswerMarkdown({
                         {block.headers.map((_, cIdx) => (
                           <td
                             key={cIdx}
-                            className={`px-3.5 py-2.5 align-top leading-snug ${
+                            className={`px-3 py-2 align-top leading-snug ${
                               cIdx === 0 ? "font-semibold text-[#202a3a]" : ""
                             }`}
                           >

@@ -21,7 +21,7 @@ import {
   type PublicLibrarySource,
 } from "@/lib/api";
 import { getStoredUser, resolveAvatarUrl } from "@/lib/auth";
-import type { ChatResponse, CitationItem, PipelineStepLog, RagMode, UserProfile } from "@/lib/types";
+import type { ChatResponse, CitationItem, PipelineStepLog, UserProfile } from "@/lib/types";
 import AnswerMarkdown from "./AnswerMarkdown";
 import { EDUGUIDE_TOPICS, EduIcon, OrbitArt } from "./EduGuideArt";
 import PipelineStepper from "./PipelineStepper";
@@ -48,12 +48,6 @@ type Thread = {
   sessionId: string;
   turns: Turn[];
 };
-
-const RAG_MODE_OPTIONS: Array<{ value: RagMode; label: string }> = [
-  { value: "multihop_graph", label: "Multi-hop + GraphRAG" },
-  { value: "hybrid_rerank", label: "Hybrid + Rerank" },
-  { value: "naive_dense", label: "Naive Dense" },
-];
 
 function ExpandableCitation({
   source,
@@ -127,7 +121,7 @@ export default function ChatInterface() {
   const [view, setView] = useState<"chat" | "library">("chat");
   const [menu, setMenu] = useState(false);
   const [prompt, setPrompt] = useState("");
-  const [ragMode, setRagMode] = useState<RagMode>("multihop_graph");
+  const ragMode = "multihop_graph" as const;
   const [busy, setBusy] = useState(false);
   const [ratingBusy, setRatingBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -417,8 +411,8 @@ export default function ChatInterface() {
             <p className="text-sm font-semibold text-white">PTIT 2025–2026</p>
             <p className="truncate text-xs text-[#b9c5d4]">
               {modelSummary && modelSummary.active_count > 0
-                ? "Trợ lý AI đang sẵn sàng"
-                : "Tư vấn tuyển sinh & đào tạo"}
+                ? "Tư vấn AI sẵn sàng 24/7"
+                : "Tư vấn tuyển sinh 24/7"}
             </p>
           </div>
         </div>
@@ -448,20 +442,6 @@ export default function ChatInterface() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Discreet CLO1 RAG Architecture selector */}
-            <select
-              aria-label="Chế độ truy xuất RAG"
-              value={ragMode}
-              onChange={(e) => setRagMode(e.target.value as RagMode)}
-              className="hidden min-h-11 rounded-lg border border-[#e3dfd7] bg-[#faf9f6] px-2.5 text-xs font-semibold text-[#222c3d] sm:inline-block"
-            >
-              {RAG_MODE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-
             {currentUser?.role === "admin" && (
               <Link
                 href="/admin"
@@ -716,7 +696,7 @@ export default function ChatInterface() {
                                     <Calculator className="h-3.5 w-3.5" />
                                     Ước tính học phí kiểm chứng
                                   </span>
-                                  <span className="rounded-full border border-[#cce3d5] bg-white px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#1e6042]">
+                                  <span className="max-w-full break-words rounded-full border border-[#cce3d5] bg-white px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#1e6042]">
                                     {resp.calculations[0].formula}
                                   </span>
                                 </div>
@@ -923,7 +903,7 @@ export default function ChatInterface() {
               >
                 <form
                   onSubmit={submit}
-                  className="flex min-h-[65px] items-end gap-2 rounded-[16px] border border-[#ded9d0] bg-white p-2 shadow-[0_3px_14px_#32230a0a] focus-within:border-[#ba754c]"
+                  className="flex min-h-[60px] items-center gap-2 rounded-[16px] border border-[#ded9d0] bg-white p-2 shadow-[0_3px_14px_#32230a0a] focus-within:border-[#ba754c]"
                 >
                   <textarea
                     ref={inputRef}
@@ -933,8 +913,8 @@ export default function ChatInterface() {
                     rows={1}
                     id="question"
                     aria-label="Câu hỏi của bạn"
-                    placeholder="Nhập câu hỏi của bạn về tuyển sinh, học phí, miễn IELTS, môn tiên quyết PTIT..."
-                    className="min-h-11 min-w-0 flex-1 resize-y rounded-lg bg-transparent px-3 py-3 text-sm text-[#222c3d] placeholder:text-[#606b7b] focus:outline-none"
+                    placeholder="Hỏi về tuyển sinh, học phí, miễn IELTS hoặc quy chế PTIT…"
+                    className="max-h-36 min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-lg bg-transparent px-3 py-2.5 text-sm leading-6 text-[#222c3d] placeholder:text-[#606b7b] focus:outline-none"
                     onKeyDown={(event) => {
                       if (
                         event.key === "Enter" &&
