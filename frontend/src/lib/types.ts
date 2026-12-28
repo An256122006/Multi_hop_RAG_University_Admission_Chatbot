@@ -173,6 +173,8 @@ export interface IngestSummary {
   page_count?: number;
   extracted_chars?: number;
   ocr_pages?: number;
+  ocr_provider?: string | null;
+  ocr_model?: string | null;
   doc_parent_chunks?: number;
   doc_child_chunks?: number;
 }

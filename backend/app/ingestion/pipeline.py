@@ -357,6 +357,8 @@ class IngestionPipeline:
             page_count=len(parsed.pages),
             extracted_chars=parsed.total_chars,
             ocr_pages=int(parsed.extra_meta.get("ocr_pages", 0) or 0),
+            ocr_provider=parsed.extra_meta.get("ocr_provider") or None,
+            ocr_model=parsed.extra_meta.get("ocr_model") or None,
             doc_parent_chunks=len(parents),
             doc_child_chunks=len(children),
         )

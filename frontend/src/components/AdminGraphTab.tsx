@@ -14,6 +14,9 @@ const TYPE_COLORS: Record<string, string> = {
   RegulationArticle: "#c2410c",
 };
 
+const cardCls =
+  "rounded-2xl border border-[#e8e2d8] bg-white shadow-[0_1px_4px_rgba(29,40,58,0.04)]";
+
 export default function AdminGraphTab() {
   const [graph, setGraph] = useState<KnowledgeGraphData | null>(null);
   const [search, setSearch] = useState("");
@@ -61,50 +64,47 @@ export default function AdminGraphTab() {
   return (
     <div className="space-y-6">
       {/* Live Multi-hop Traversal Tester */}
-      <form
-        onSubmit={handleTraverse}
-        className="rounded-[18px] border border-[#e6dfd3] bg-white p-5 shadow-[0_2px_10px_#32230a06]"
-      >
-        <h3 className="mb-2 flex items-center gap-2 text-sm font-extrabold text-[#222c3d]">
+      <form onSubmit={handleTraverse} className={`${cardCls} p-5`}>
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#1d283a]">
           <GitBranch className="h-4 w-4 text-[#345990]" />
-          Kiểm thử Duyệt Đồ thị Đa chặng (GraphRAG Multi-hop Traversal)
-        </h3>
+          Kiểm thử duyệt đồ thị đa chặng
+        </h2>
         <div className="flex flex-wrap gap-2">
           <input
             type="text"
             value={traverseQuery}
             onChange={(e) => setTraverseQuery(e.target.value)}
-            className="min-h-11 min-w-[240px] flex-1 rounded-xl border border-[#dfd9cf] bg-[#faf9f6] px-3.5 text-xs text-[#222c3d]"
-            placeholder="Nhập câu hỏi đa bước để xem các đường đi trên đồ thị tri thức PTIT..."
+            className="min-h-10 min-w-[240px] flex-1 rounded-xl border border-[#e3ddd3] bg-[#faf9f6] px-3.5 text-[13px] text-[#222c3d] focus:border-[#9a4524] focus:bg-white focus:outline-none"
+            placeholder="Nhập câu hỏi đa bước..."
           />
           <button
             type="submit"
-            className="min-h-11 rounded-xl bg-[#253248] px-4 text-xs font-bold text-white hover:bg-[#3a4b66]"
+            className="min-h-10 rounded-xl bg-[#1d283a] px-4 text-[13px] font-semibold text-white transition hover:bg-[#31415c]"
           >
-            Duyệt Graph
+            Duyệt đồ thị
           </button>
         </div>
 
         {traverseResult && (
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-[#e6dfd3] bg-[#faf8f4] p-3.5 text-xs">
-              <div className="mb-1.5 font-bold text-[#345990]">
+            <div className="rounded-xl border border-[#ece7de] bg-[#faf8f4] p-4 text-[13px]">
+              <div className="mb-2 font-bold text-[#345990] tabular-nums">
                 Đường đi liên kết ({traverseResult.paths.length})
               </div>
-              <ul className="space-y-1 text-[11px] text-[#364052]">
+              <ul className="space-y-1 text-xs text-[#364052]">
                 {traverseResult.paths.map((p, i) => (
                   <li key={i}>• {p}</li>
                 ))}
               </ul>
             </div>
-            <div className="rounded-xl border border-[#e6dfd3] bg-[#faf8f4] p-3.5 text-xs">
-              <div className="mb-1.5 font-bold text-[#246447]">
-                Parent Chunks truy hồi xuyên văn bản ({traverseResult.linked_parent_chunks.length})
+            <div className="rounded-xl border border-[#ece7de] bg-[#faf8f4] p-4 text-[13px]">
+              <div className="mb-2 font-bold text-[#246447] tabular-nums">
+                Phân đoạn liên quan ({traverseResult.linked_parent_chunks.length})
               </div>
-              <ul className="space-y-1 text-[11px] text-[#364052]">
+              <ul className="space-y-1 text-xs text-[#364052]">
                 {traverseResult.linked_parent_chunks.map((c, i) => (
                   <li key={i}>
-                    • <strong>{c.doc_id}</strong> (Tr.{c.page_number}): {c.section_hierarchy}
+                    • <strong>{c.doc_id}</strong> (Trang {c.page_number}): {c.section_hierarchy}
                   </li>
                 ))}
               </ul>
@@ -114,27 +114,26 @@ export default function AdminGraphTab() {
       </form>
 
       {/* Interactive SVG Graph Explorer */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="rounded-[18px] border border-[#e6dfd3] bg-white p-4 lg:col-span-2">
+      <div className="grid gap-5 lg:grid-cols-3">
+        <div className={`${cardCls} p-5 lg:col-span-2`}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs text-[#434e60]">
-              Tổng đồ thị:{" "}
-              <strong className="text-[#222c3d]">{graph?.stats.node_count ?? 0} thực thể</strong> ·{" "}
-              <strong className="text-[#222c3d]">{graph?.stats.edge_count ?? 0} cạnh quan hệ</strong>
+            <div className="text-[13px] tabular-nums text-[#596272]">
+              <strong className="text-[#1d283a]">{graph?.stats.node_count ?? 0}</strong> thực thể ·{" "}
+              <strong className="text-[#1d283a]">{graph?.stats.edge_count ?? 0}</strong> quan hệ
             </div>
             <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#596272]" />
+              <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#667085]" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Lọc nút (CNTT, IELTS, BAS1157...)"
-                className="min-h-9 rounded-lg border border-[#dfd9cf] bg-[#faf9f6] pl-8 pr-3 text-xs text-[#222c3d]"
+                placeholder="Lọc thực thể..."
+                className="min-h-9 rounded-xl border border-[#e3ddd3] bg-[#faf9f6] pl-8 pr-3 text-[13px] text-[#222c3d] focus:border-[#9a4524] focus:bg-white focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="mb-2.5 flex flex-wrap gap-3 text-[11px] font-medium text-[#434e60]">
+          <div className="mb-3 flex flex-wrap gap-3 text-xs font-medium text-[#434e60]">
             {Object.entries(TYPE_COLORS).map(([t, col]) => (
               <span key={t} className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: col }} />
@@ -143,7 +142,7 @@ export default function AdminGraphTab() {
             ))}
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-[#ede8e0] bg-[#faf8f4]">
+          <div className="overflow-hidden rounded-xl border border-[#ece7de] bg-[#faf8f4]">
             <svg viewBox="0 0 840 480" className="h-[420px] w-full">
               {edges.map((e, i) => {
                 const s = coords.get(e.source);
@@ -177,7 +176,7 @@ export default function AdminGraphTab() {
                       cy={pos.y}
                       r={isSel ? 11 : 7}
                       fill={fill}
-                      stroke={isSel ? "#202a3a" : "#ffffff"}
+                      stroke={isSel ? "#1d283a" : "#ffffff"}
                       strokeWidth={isSel ? 2.5 : 1.5}
                     />
                     <text
@@ -198,52 +197,51 @@ export default function AdminGraphTab() {
         </div>
 
         {/* Node Inspector */}
-        <div className="rounded-[18px] border border-[#e6dfd3] bg-white p-4 text-xs">
-          <h4 className="mb-3 font-extrabold text-[#222c3d]">Chi tiết Thực thể &amp; Quan hệ</h4>
+        <div className={`${cardCls} p-5 text-[13px]`}>
+          <h3 className="mb-3 text-sm font-bold text-[#1d283a]">Chi tiết thực thể</h3>
           {selected ? (
             <div className="space-y-3">
               <div>
-                <span className="rounded-md bg-[#fff0dd] px-2 py-0.5 font-mono text-[11px] font-bold text-[#843e20]">
+                <span className="rounded-md bg-[#fff0dd] px-2.5 py-0.5 text-xs font-semibold text-[#843e20]">
                   {selected.type}
                 </span>
-                <h5 className="mt-1.5 text-sm font-bold text-[#222c3d]">{selected.label}</h5>
-                <p className="font-mono text-[11px] text-[#596272]">ID: {selected.id}</p>
+                <h4 className="mt-2 text-sm font-bold text-[#1d283a]">{selected.label}</h4>
+                <p className="mt-0.5 text-xs text-[#667085]">{selected.id}</p>
               </div>
-              <div className="rounded-xl border border-[#ede8e0] bg-[#faf8f4] p-3">
+              <div className="rounded-xl border border-[#ece7de] bg-[#faf8f4] p-3 text-xs tabular-nums">
                 <div className="text-[#596272]">
-                  Văn bản liên kết:{" "}
-                  <strong className="text-[#222c3d]">{selected.doc_ids.join(", ") || "—"}</strong>
+                  Văn bản:{" "}
+                  <strong className="text-[#1d283a]">{selected.doc_ids.join(", ") || "—"}</strong>
                 </div>
                 <div className="mt-1 text-[#596272]">
-                  Parent Chunks gắn kết:{" "}
+                  Phân đoạn liên kết:{" "}
                   <strong className="text-[#246447]">{selected.chunk_count}</strong>
                 </div>
               </div>
               <div>
-                <div className="mb-1.5 font-bold text-[#434e60]">
-                  Cạnh kết nối ({selectedEdges.length})
+                <div className="mb-2 text-xs font-bold tabular-nums text-[#434e60]">
+                  Quan hệ ({selectedEdges.length})
                 </div>
                 <div className="max-h-60 space-y-1.5 overflow-y-auto">
                   {selectedEdges.map((e, i) => (
                     <div
                       key={i}
-                      className="rounded-lg border border-[#ede8e0] bg-[#faf8f4] p-2 text-[11px]"
+                      className="rounded-xl border border-[#ece7de] bg-[#faf8f4] p-2.5 text-xs"
                     >
-                      <div className="font-mono font-bold text-[#8d3f1c]">{e.relation}</div>
-                      <div className="text-[#222c3d]">
+                      <div className="font-semibold text-[#8d3f1c]">{e.relation}</div>
+                      <div className="text-[#1d283a]">
                         {e.source} → {e.target}
                       </div>
-                      {e.description && <div className="text-[#596272]">{e.description}</div>}
+                      {e.description && <div className="mt-0.5 text-[#596272]">{e.description}</div>}
                     </div>
                   ))}
                 </div>
               </div>
             </div>
           ) : (
-            <p className="leading-relaxed text-[#596272]">
-              Nhấp vào bất kỳ nút thực thể nào trên đồ thị bên trái để xem quan hệ đa chặng và các
-              văn bản PTIT được liên kết.
-            </p>
+            <div className="py-12 text-center text-xs text-[#667085]">
+              Chọn một nút trên đồ thị để xem chi tiết.
+            </div>
           )}
         </div>
       </div>

@@ -77,6 +77,7 @@ async def upload_and_ingest_document(
     doc_type: str = Form(default="admission"),
     academic_year: str = Form(default="2025-2026"),
     source_url: str = Form(default=""),
+    ocr_provider_id: str = Form(default=""),
     container: AppContainer = Depends(get_container),
 ) -> IngestSummaryOut:
     filename = Path(file.filename or "uploaded.txt").name
@@ -93,6 +94,7 @@ async def upload_and_ingest_document(
         "doc_type": doc_type.strip(),
         "academic_year": academic_year.strip(),
         "source_url": source_url.strip(),
+        "ocr_provider_id": ocr_provider_id.strip(),
     }
     return await _ingest_upload(
         container, dest, content, overrides, file.content_type or "application/octet-stream"
@@ -107,6 +109,7 @@ async def replace_existing_document(
     doc_type: str = Form(default=""),
     academic_year: str = Form(default=""),
     source_url: str = Form(default=""),
+    ocr_provider_id: str = Form(default=""),
     container: AppContainer = Depends(get_container),
 ) -> IngestSummaryOut:
     """Replace an existing document's file in-place and re-index its chunks into Supabase & GraphRAG."""
@@ -137,6 +140,7 @@ async def replace_existing_document(
         "doc_type": doc_type.strip() or str(existing["doc_type"]),
         "academic_year": academic_year.strip() or str(existing["academic_year"]),
         "source_url": source_url.strip() or str(existing.get("source_url") or ""),
+        "ocr_provider_id": ocr_provider_id.strip(),
     }
     return await _ingest_upload(
         container, dest, content, overrides, file.content_type or "application/octet-stream"

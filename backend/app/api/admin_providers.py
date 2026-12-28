@@ -29,20 +29,24 @@ async def get_provider_presets() -> dict[str, object]:
         "presets": [
             {
                 "provider_type": "openrouter",
-                "label": "OpenRouter (Đa model: Gemini, GPT, Llama, Mistral)",
+                "label": "OpenRouter (Đa model Vision & Text: GPT, Claude, Gemini, Llama 4, Qwen VL, Mistral)",
                 "base_url": DEFAULT_BASE_URLS["openrouter"],
                 "recommended_models": [
-                    "google/gemini-2.5-flash",
                     "openai/gpt-4o-mini",
-                    "meta-llama/llama-3.1-8b-instruct",
-                    "mistralai/mistral-7b-instruct",
+                    "meta-llama/llama-4-scout",
+                    "qwen/qwen2.5-vl-72b-instruct",
+                    "anthropic/claude-3.5-sonnet",
+                    "mistralai/mistral-small-3.1-24b-instruct",
+                    "google/gemini-2.5-flash",
                 ],
             },
             {
                 "provider_type": "groq",
-                "label": "Groq (Siêu nhanh — Llama 3.3 / Llama 3.1 / Mixtral)",
+                "label": "Groq (Siêu nhanh — Llama 4 Vision / Llama 3.3)",
                 "base_url": DEFAULT_BASE_URLS["groq"],
                 "recommended_models": [
+                    "meta-llama/llama-4-scout-17b-16e-instruct",
+                    "meta-llama/llama-4-maverick-17b-128e-instruct",
                     "llama-3.3-70b-versatile",
                     "llama-3.1-8b-instant",
                 ],
@@ -52,8 +56,9 @@ async def get_provider_presets() -> dict[str, object]:
                 "label": "Google Gemini Direct API",
                 "base_url": DEFAULT_BASE_URLS["gemini"],
                 "recommended_models": [
+                    "gemini-3.5-flash",
+                    "gemini-3.5-flash-lite",
                     "gemini-2.5-flash",
-                    "gemini-2.0-flash",
                 ],
             },
             {
@@ -63,16 +68,18 @@ async def get_provider_presets() -> dict[str, object]:
                 "recommended_models": [
                     "gpt-4o-mini",
                     "gpt-4.1-mini",
+                    "gpt-4o",
                 ],
             },
             {
                 "provider_type": "ollama",
-                "label": "Ollama Self-Hosted (VPS / Local)",
+                "label": "Ollama Self-Hosted (VPS / Local — hỗ trợ Vision & Text)",
                 "base_url": DEFAULT_BASE_URLS["ollama"],
                 "recommended_models": [
+                    "gemma3:12b",
+                    "qwen2.5vl:7b",
+                    "llava:latest",
                     "llama3.1:8b",
-                    "mistral:7b",
-                    "qwen2.5:7b",
                 ],
             },
             {

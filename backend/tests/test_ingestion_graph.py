@@ -167,3 +167,117 @@ def test_universal_parsers_and_ocr(tmp_path: Path):
     assert _extract_retry_seconds(RuntimeError("Please retry in 5.5s."), 0) >= 6.5
     assert _is_daily_quota_error(RuntimeError("GenerateRequestsPerDayPerProjectPerModel retryDelay: '52523s'"))
     assert not _is_daily_quota_error(RuntimeError("Please retry in 5.5s."))
+
+
+def test_vision_ocr_supports_any_multimodal_model_and_failover():
+    import io
+    from types import SimpleNamespace
+
+    import httpx
+    from openai import BadRequestError
+    from PIL import Image
+
+    from app.ingestion.ocr import VisionOCR
+    from app.llm.provider_store import ActiveProviderConfig
+
+    def _make_png() -> bytes:
+        buf = io.BytesIO()
+        Image.new("RGB", (60, 40), color="white").save(buf, format="PNG")
+        return buf.getvalue()
+
+    text_only_cfg = ActiveProviderConfig(
+        id="p-text",
+        name="Groq Text Only",
+        provider_type="groq",
+        base_url="https://api.groq.com/openai/v1",
+        model_name="llama-3.3-70b-versatile",
+        api_key="k1",
+        priority=1,
+        timeout_seconds=30.0,
+        status="healthy",
+        consecutive_failures=0,
+    )
+    refusal_cfg = ActiveProviderConfig(
+        id="p-refuse",
+        name="Custom Proxy Text",
+        provider_type="custom",
+        base_url="https://custom.local/v1",
+        model_name="some-gateway-model",
+        api_key="k2",
+        priority=2,
+        timeout_seconds=30.0,
+        status="healthy",
+        consecutive_failures=0,
+    )
+    llama4_vision_cfg = ActiveProviderConfig(
+        id="p-llama4",
+        name="Groq Llama 4 Scout",
+        provider_type="groq",
+        base_url="https://api.groq.com/openai/v1",
+        model_name="meta-llama/llama-4-scout-17b-16e-instruct",
+        api_key="k3",
+        priority=3,
+        timeout_seconds=30.0,
+        status="healthy",
+        consecutive_failures=0,
+    )
+
+    class _StubProviderStore:
+        def get_candidate_chain(self, preferred_provider_id: str | None = None):
+            chain = [text_only_cfg, refusal_cfg, llama4_vision_cfg]
+            if preferred_provider_id:
+                chain = [c for c in chain if c.id == preferred_provider_id] + [
+                    c for c in chain if c.id != preferred_provider_id
+                ]
+            return chain
+
+    calls: list[tuple[str, int]] = []
+
+    class _FakeCompletions:
+        def __init__(self, cfg: ActiveProviderConfig) -> None:
+            self.cfg = cfg
+
+        def create(self, *, model: str, messages: list[dict], **kwargs):
+            n_imgs = sum(1 for part in messages[0]["content"] if part.get("type") == "image_url")
+            calls.append((self.cfg.id, n_imgs))
+            if self.cfg.id == "p-text":
+                req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+                resp = httpx.Response(400, request=req, json={"error": {"message": "This model does not support image input"}})
+                raise BadRequestError("This model does not support image input", response=resp, body=None)
+            if self.cfg.id == "p-refuse":
+                return SimpleNamespace(
+                    choices=[SimpleNamespace(message=SimpleNamespace(content="Xin lỗi, tôi không thể xem hình ảnh."))]
+                )
+            # Simulate a vision model that only accepts 1 image per call
+            if n_imgs > 1:
+                req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+                resp = httpx.Response(400, request=req, json={"error": {"message": "Maximum of 1 image allowed per request"}})
+                raise BadRequestError("Maximum of 1 image allowed per request", response=resp, body=None)
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=f"Trang đọc bởi {model}"))]
+            )
+
+    ocr = VisionOCR(_StubProviderStore(), max_workers=1, pages_per_batch=3)  # type: ignore[arg-type]
+    ocr._client = lambda cfg: SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions(cfg)))  # type: ignore[method-assign]
+
+    # All 3 providers are candidates (none filtered out by Gemini whitelist)
+    assert [c.id for c in ocr._candidates()] == ["p-text", "p-refuse", "p-llama4"]
+
+    # Transcribe 2 images: skips p-text (400), skips p-refuse (refusal text), falls back to 1-image mode on p-llama4!
+    texts, prov_name, model_name = ocr.transcribe_images_with_meta([_make_png(), _make_png()])
+    assert texts == [
+        "Trang đọc bởi meta-llama/llama-4-scout-17b-16e-instruct",
+        "Trang đọc bởi meta-llama/llama-4-scout-17b-16e-instruct",
+    ]
+    assert prov_name == "Groq Llama 4 Scout"
+    assert model_name == "meta-llama/llama-4-scout-17b-16e-instruct"
+    # p-text and p-refuse were each tried only once, never retried after being marked non-vision
+    assert sum(1 for cid, _ in calls if cid == "p-text") == 1
+    assert sum(1 for cid, _ in calls if cid == "p-refuse") == 1
+
+    # Preferred provider selection puts chosen provider first
+    calls.clear()
+    texts2, prov_name2, _ = ocr.transcribe_images_with_meta([_make_png()], preferred_provider_id="p-llama4")
+    assert len(texts2) == 1
+    assert prov_name2 == "Groq Llama 4 Scout"
+    assert calls == [("p-llama4", 1)]

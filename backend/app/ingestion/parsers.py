@@ -236,7 +236,14 @@ def _image_bytes_to_pngs(data: bytes, max_frames: int = MAX_OCR_IMAGES) -> list[
     return out
 
 
-def _run_ocr(ocr: VisionOCR | None, images: list[bytes], filename: str) -> list[str]:
+def _run_ocr(
+    ocr: VisionOCR | None,
+    images: list[bytes],
+    filename: str,
+    *,
+    preferred_provider_id: str | None = None,
+    ocr_meta: dict[str, Any] | None = None,
+) -> list[str]:
     if not images:
         return []
     if len(images) > MAX_OCR_IMAGES:
@@ -251,11 +258,22 @@ def _run_ocr(ocr: VisionOCR | None, images: list[bytes], filename: str) -> list[
     from app.ingestion.ocr import OCRUnavailableError
 
     try:
+        if hasattr(ocr, "transcribe_images_with_meta"):
+            texts, prov_name, model_name = ocr.transcribe_images_with_meta(
+                images, preferred_provider_id=preferred_provider_id or None
+            )
+            if ocr_meta is not None:
+                if prov_name:
+                    ocr_meta["ocr_provider"] = prov_name
+                if model_name:
+                    ocr_meta["ocr_model"] = model_name
+            return texts
         return ocr.transcribe_images(images)
     except OCRUnavailableError as exc:
         raise DocumentExtractionError(
             f"Không nhận dạng được chữ trong '{filename}': {exc}. "
-            "Kiểm tra nhà cung cấp AI (Gemini/GPT-4o) trong mục Quản trị → Nhà cung cấp LLM."
+            "Hãy kiểm tra hoặc bật ít nhất một model hỗ trợ đọc ảnh (Vision/Multimodal) "
+            "trong mục Quản trị → Nhà cung cấp LLM."
         ) from exc
 
 
@@ -365,15 +383,24 @@ def parse_pdf_file(
                 ocr_images.append(page.get_pixmap(dpi=OCR_DPI).tobytes("png"))
             page_texts.append([idx, combined])
 
+    ocr_meta: dict[str, Any] = {"ocr_pages": len(ocr_images)}
+    preferred_ocr = (overrides or {}).get("ocr_provider_id") or None
     if ocr_images:
         logger.info("OCR %d image-only page(s) of %s", len(ocr_images), path.name)
-        for target, text in zip(ocr_targets, _run_ocr(ocr, ocr_images, path.name)):
+        ocr_texts = _run_ocr(
+            ocr,
+            ocr_images,
+            path.name,
+            preferred_provider_id=preferred_ocr,
+            ocr_meta=ocr_meta,
+        )
+        for target, text in zip(ocr_targets, ocr_texts):
             text = _normalize_text(text)
             if len(text) > len(page_texts[target][1]):
                 page_texts[target][1] = text
 
     pages = [ParsedPage(page_number=n, content=c) for n, c in page_texts]
-    return _build_doc(path, overrides, pages, extra={"ocr_pages": len(ocr_images)})
+    return _build_doc(path, overrides, pages, extra=ocr_meta)
 
 
 # ----------------------------------------------------------------------------
@@ -386,15 +413,30 @@ def parse_image_file(
         frames = _image_bytes_to_pngs(path.read_bytes(), max_frames=MAX_OCR_IMAGES + 1)
     except Exception as exc:
         raise DocumentExtractionError(f"Không đọc được ảnh '{path.name}': {exc}") from exc
-    texts = _run_ocr(ocr, frames, path.name)
+    ocr_meta: dict[str, Any] = {"ocr_pages": len(frames)}
+    preferred_ocr = (overrides or {}).get("ocr_provider_id") or None
+    texts = _run_ocr(
+        ocr,
+        frames,
+        path.name,
+        preferred_provider_id=preferred_ocr,
+        ocr_meta=ocr_meta,
+    )
     pages = [ParsedPage(page_number=i, content=_normalize_text(t)) for i, t in enumerate(texts, start=1)]
-    return _build_doc(path, overrides, pages, extra={"ocr_pages": len(frames)})
+    return _build_doc(path, overrides, pages, extra=ocr_meta)
 
 
 # ----------------------------------------------------------------------------
 # Word (DOCX) — document order preserved, embedded scans OCR'd
 # ----------------------------------------------------------------------------
-def _ocr_embedded_images(blobs: list[bytes], ocr: VisionOCR | None, filename: str) -> list[str]:
+def _ocr_embedded_images(
+    blobs: list[bytes],
+    ocr: VisionOCR | None,
+    filename: str,
+    *,
+    preferred_provider_id: str | None = None,
+    ocr_meta: dict[str, Any] | None = None,
+) -> list[str]:
     images: list[bytes] = []
     for blob in blobs:
         if len(blob) < MIN_EMBEDDED_IMAGE_BYTES:
@@ -406,10 +448,20 @@ def _ocr_embedded_images(blobs: list[bytes], ocr: VisionOCR | None, filename: st
     if not images:
         return []
     if ocr is None or not ocr.available:
-        logger.warning("Skipping OCR of %d embedded image(s) in %s (no vision provider)", len(images), filename)
+        logger.warning("Skipping OCR of %d embedded image(s) in %s (no LLM provider enabled)", len(images), filename)
         return []
     try:
-        return [t for t in _run_ocr(ocr, images, filename) if t.strip()]
+        return [
+            t
+            for t in _run_ocr(
+                ocr,
+                images,
+                filename,
+                preferred_provider_id=preferred_provider_id,
+                ocr_meta=ocr_meta,
+            )
+            if t.strip()
+        ]
     except DocumentExtractionError as exc:
         logger.warning("Embedded image OCR failed for %s: %s", filename, exc)
         return []
@@ -457,7 +509,11 @@ def parse_docx_file(
         for rel in doc.part.rels.values()
         if "image" in rel.reltype and not rel.is_external
     ]
-    ocr_texts = _ocr_embedded_images(image_blobs, ocr, path.name)
+    ocr_meta: dict[str, Any] = {}
+    preferred_ocr = (overrides or {}).get("ocr_provider_id") or None
+    ocr_texts = _ocr_embedded_images(
+        image_blobs, ocr, path.name, preferred_provider_id=preferred_ocr, ocr_meta=ocr_meta
+    )
     if ocr_texts:
         blocks.append("## Nội dung từ hình ảnh trong tài liệu\n\n" + "\n\n".join(ocr_texts))
 
@@ -466,7 +522,7 @@ def parse_docx_file(
         path,
         overrides,
         [ParsedPage(page_number=1, content=full_text)],
-        extra={"ocr_pages": len(ocr_texts)},
+        extra={"ocr_pages": len(ocr_texts), **ocr_meta},
     )
 
 
@@ -497,6 +553,8 @@ def parse_pptx_file(
     pages: list[ParsedPage] = []
     inferred_title: str | None = None
     ocr_count = 0
+    ocr_meta: dict[str, Any] = {}
+    preferred_ocr = (overrides or {}).get("ocr_provider_id") or None
     for idx, slide in enumerate(prs.slides, start=1):
         parts: list[str] = []
         title_shape = slide.shapes.title
@@ -530,12 +588,16 @@ def parse_pptx_file(
             if notes:
                 parts.append(f"Ghi chú: {notes}")
 
-        ocr_texts = _ocr_embedded_images(pictures, ocr, path.name)
+        ocr_texts = _ocr_embedded_images(
+            pictures, ocr, path.name, preferred_provider_id=preferred_ocr, ocr_meta=ocr_meta
+        )
         ocr_count += len(ocr_texts)
         parts.extend(ocr_texts)
         pages.append(ParsedPage(page_number=idx, content=_normalize_text("\n\n".join(parts))))
 
-    return _build_doc(path, overrides, pages, inferred_title=inferred_title, extra={"ocr_pages": ocr_count})
+    return _build_doc(
+        path, overrides, pages, inferred_title=inferred_title, extra={"ocr_pages": ocr_count, **ocr_meta}
+    )
 
 
 # ----------------------------------------------------------------------------

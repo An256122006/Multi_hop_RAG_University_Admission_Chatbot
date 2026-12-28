@@ -23,7 +23,10 @@ interface Props {
 }
 
 const inputCls =
-  "min-h-11 w-full rounded-xl border border-[#dfd9cf] bg-white px-3 text-xs text-[#222c3d]";
+  "min-h-10 w-full rounded-xl border border-[#e3ddd3] bg-white px-3 text-[13px] text-[#222c3d] transition focus:border-[#9a4524] focus:outline-none";
+
+const cardCls =
+  "rounded-2xl border border-[#e8e2d8] bg-white shadow-[0_1px_4px_rgba(29,40,58,0.04)]";
 
 export default function AdminUsersTab({ token, currentUserId, onChanged }: Props) {
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -32,11 +35,9 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Filters
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | "admin" | "student" | "locked">("all");
 
-  // Create user modal/panel
   const [showCreate, setShowCreate] = useState(false);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -93,7 +94,7 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
         password,
         role,
       });
-      setSuccessMsg(`Đã tạo tài khoản ${created.email} với vai trò ${created.role}.`);
+      setSuccessMsg(`Đã tạo tài khoản ${created.email}.`);
       setFullName("");
       setEmail("");
       setPhone("");
@@ -140,7 +141,7 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
   };
 
   const handleDelete = async (u: UserProfile) => {
-    if (!confirm(`Xóa vĩnh viễn tài khoản ${u.email} (${u.role})?`)) return;
+    if (!confirm(`Xóa vĩnh viễn tài khoản ${u.email}?`)) return;
     setBusyId(u.id);
     setError(null);
     setSuccessMsg(null);
@@ -157,53 +158,44 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Summary Strip */}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-[#e6dfd3] bg-white px-4 py-3.5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#596272]">
-            Quản trị viên (Admin)
-          </div>
-          <div className="mt-1 text-xl font-extrabold text-[#222c3d]">{adminCount}</div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className={`${cardCls} px-5 py-4`}>
+          <div className="text-xs font-semibold text-[#667085]">Quản trị viên</div>
+          <div className="mt-1 text-2xl font-extrabold tabular-nums text-[#1d283a]">{adminCount}</div>
         </div>
-        <div className="rounded-2xl border border-[#e6dfd3] bg-white px-4 py-3.5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#596272]">
-            Thí sinh / Sinh viên (Student)
-          </div>
-          <div className="mt-1 text-xl font-extrabold text-[#345990]">{studentCount}</div>
+        <div className={`${cardCls} px-5 py-4`}>
+          <div className="text-xs font-semibold text-[#667085]">Thí sinh / Sinh viên</div>
+          <div className="mt-1 text-2xl font-extrabold tabular-nums text-[#345990]">{studentCount}</div>
         </div>
-        <div className="rounded-2xl border border-[#e6dfd3] bg-white px-4 py-3.5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#596272]">
-            Tài khoản bị khóa
-          </div>
-          <div className="mt-1 text-xl font-extrabold text-[#8c331f]">{lockedCount}</div>
+        <div className={`${cardCls} px-5 py-4`}>
+          <div className="text-xs font-semibold text-[#667085]">Tài khoản bị khóa</div>
+          <div className="mt-1 text-2xl font-extrabold tabular-nums text-[#8c331f]">{lockedCount}</div>
         </div>
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-[#edc1b1] bg-[#fff4ee] p-3 text-xs font-semibold text-[#8c331f]">
+        <div className="flex items-center gap-2 rounded-xl border border-[#edc1b1] bg-[#fff4ee] px-3.5 py-2.5 text-[13px] font-medium text-[#8c331f]">
           <ShieldAlert className="h-4 w-4 shrink-0" /> {error}
         </div>
       )}
       {successMsg && (
-        <div className="flex items-center gap-2 rounded-xl border border-[#c4e2d0] bg-[#e8f3ec] p-3 text-xs font-semibold text-[#246447]">
+        <div className="flex items-center gap-2 rounded-xl border border-[#c4e2d0] bg-[#edf7f1] px-3.5 py-2.5 text-[13px] font-medium text-[#246447]">
           <CheckCircle2 className="h-4 w-4 shrink-0" /> {successMsg}
         </div>
       )}
 
-      {/* Admin Provision New User Form */}
+      {/* Create User Form */}
       {showCreate && (
-        <form
-          onSubmit={handleCreate}
-          className="rounded-[18px] border border-[#e6c099] bg-white p-5 shadow-md"
-        >
-          <h3 className="mb-4 flex items-center gap-2 text-sm font-extrabold text-[#222c3d]">
+        <form onSubmit={handleCreate} className={`${cardCls} border-[#e6c099] p-5 shadow-md`}>
+          <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-[#1d283a]">
             <UserPlus className="h-4 w-4 text-[#9a4524]" />
-            Tạo tài khoản mới (Admin hoặc Student)
+            Tạo tài khoản mới
           </h3>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <div>
-              <label className="mb-1 block text-xs font-bold text-[#222c3d]">Họ và tên</label>
+              <label className="mb-1 block text-xs font-semibold text-[#344054]">Họ và tên</label>
               <input
                 type="text"
                 required
@@ -215,7 +207,7 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-bold text-[#222c3d]">Email</label>
+              <label className="mb-1 block text-xs font-semibold text-[#344054]">Email</label>
               <input
                 type="email"
                 required
@@ -226,7 +218,7 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-bold text-[#222c3d]">Số điện thoại</label>
+              <label className="mb-1 block text-xs font-semibold text-[#344054]">Số điện thoại</label>
               <input
                 type="tel"
                 required
@@ -237,28 +229,26 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-bold text-[#222c3d]">
-                Mật khẩu (≥ 8 ký tự)
-              </label>
+              <label className="mb-1 block text-xs font-semibold text-[#344054]">Mật khẩu</label>
               <input
                 type="password"
                 required
                 minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="Tối thiểu 8 ký tự"
                 className={inputCls}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-bold text-[#222c3d]">Phân quyền</label>
+              <label className="mb-1 block text-xs font-semibold text-[#344054]">Phân quyền</label>
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value as UserRole)}
                 className={inputCls}
               >
-                <option value="student">Student (Người dùng)</option>
-                <option value="admin">Admin (Quản trị viên)</option>
+                <option value="student">Student</option>
+                <option value="admin">Admin</option>
               </select>
             </div>
           </div>
@@ -266,14 +256,14 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
             <button
               type="button"
               onClick={() => setShowCreate(false)}
-              className="min-h-10 rounded-xl border border-[#e3dfd7] px-4 text-xs font-semibold text-[#596272] hover:bg-[#faf8f4]"
+              className="min-h-10 rounded-xl border border-[#e3ddd3] px-4 text-xs font-semibold text-[#596272] hover:bg-[#faf8f4]"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={creating}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#253248] px-4 text-xs font-bold text-white hover:bg-[#3a4b66] disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#1d283a] px-4 text-xs font-semibold text-white hover:bg-[#31415c] disabled:opacity-50"
             >
               {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Tạo tài khoản
             </button>
@@ -282,30 +272,24 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
       )}
 
       {/* Users Table */}
-      <div className="overflow-hidden rounded-[18px] border border-[#e6dfd3] bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ede8e0] bg-[#faf8f4] px-5 py-4">
-          <div>
-            <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#222c3d]">
-              <Users className="h-4 w-4 text-[#9a4524]" />
-              Danh sách Tài khoản &amp; Phân quyền ({filteredUsers.length}/{users.length})
-            </h3>
-            <p className="mt-0.5 text-xs text-[#596272]">
-              Chỉ tài khoản <strong>admin</strong> mới được quản lý AI API Keys, nạp/thay thế tài
-              liệu và duyệt phản hồi hệ thống.
-            </p>
-          </div>
+      <div className={`overflow-hidden ${cardCls}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ece7de] bg-[#faf8f4] px-5 py-3.5">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-[#1d283a]">
+            <Users className="h-4 w-4 text-[#9a4524]" />
+            Danh sách tài khoản ({filteredUsers.length}/{users.length})
+          </h2>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setShowCreate((v) => !v)}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#253248] px-3 text-xs font-bold text-white hover:bg-[#3a4b66]"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-[#1d283a] px-3.5 text-xs font-semibold text-white transition hover:bg-[#31415c]"
             >
               <UserPlus className="h-3.5 w-3.5" /> Tạo tài khoản
             </button>
             <button
               type="button"
               onClick={loadUsers}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#e3dfd7] bg-white px-3 text-xs font-semibold text-[#222c3d] hover:bg-[#fff0dd]"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#e3ddd3] bg-white px-3 text-xs font-semibold text-[#222c3d] transition hover:bg-[#fff0dd]"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Làm mới
             </button>
@@ -313,7 +297,7 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
         </div>
 
         {/* Search & Filter Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#efebe3] bg-white px-5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f1ede6] bg-white px-5 py-2.5">
           <div className="flex flex-wrap gap-1.5">
             {(
               [
@@ -327,10 +311,10 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
                 key={opt.k}
                 type="button"
                 onClick={() => setRoleFilter(opt.k)}
-                className={`min-h-8 rounded-full border px-3 text-xs font-semibold ${
+                className={`min-h-8 rounded-full border px-3 text-xs font-semibold transition ${
                   roleFilter === opt.k
-                    ? "border-[#253248] bg-[#253248] text-white"
-                    : "border-[#e3dfd7] bg-[#faf9f6] text-[#434e60] hover:bg-[#fff0dd]"
+                    ? "border-[#1d283a] bg-[#1d283a] text-white"
+                    : "border-[#e3ddd3] bg-[#faf9f6] text-[#434e60] hover:bg-[#fff0dd]"
                 }`}
               >
                 {opt.label}
@@ -338,33 +322,33 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
             ))}
           </div>
           <div className="relative">
-            <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#596272]" />
+            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#667085]" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm tên, email hoặc SĐT..."
-              className="min-h-9 rounded-lg border border-[#dfd9cf] bg-[#faf9f6] pl-8 pr-3 text-xs text-[#222c3d]"
+              className="min-h-9 rounded-xl border border-[#e3ddd3] bg-[#faf9f6] pl-8 pr-3 text-[13px] text-[#222c3d] focus:border-[#9a4524] focus:bg-white focus:outline-none"
             />
           </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#faf8f4] text-[11px] font-bold uppercase text-[#596272]">
+          <table className="w-full border-collapse text-left font-sans text-[13px] leading-5 text-[#222c3d]">
+            <thead className="border-b border-[#ece7de] bg-[#faf8f4] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#667085]">
               <tr>
-                <th className="px-4 py-2.5">Người dùng</th>
-                <th className="px-4 py-2.5">Email &amp; SĐT</th>
-                <th className="px-4 py-2.5">Phân quyền</th>
-                <th className="px-4 py-2.5">Trạng thái</th>
-                <th className="px-4 py-2.5 text-right">Thao tác</th>
+                <th className="whitespace-nowrap px-5 py-3.5">Người dùng</th>
+                <th className="whitespace-nowrap px-5 py-3.5">Email &amp; SĐT</th>
+                <th className="whitespace-nowrap px-5 py-3.5">Phân quyền</th>
+                <th className="whitespace-nowrap px-5 py-3.5">Trạng thái</th>
+                <th className="whitespace-nowrap px-5 py-3.5 text-right">Thao tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#efebe3]">
+            <tbody className="divide-y divide-[#f1ede6]">
               {filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-xs text-[#596272]">
-                    Không có tài khoản nào khớp với bộ lọc hiện tại.
+                  <td colSpan={5} className="px-5 py-10 text-center text-[13px] text-[#667085]">
+                    Không có tài khoản nào.
                   </td>
                 </tr>
               ) : (
@@ -372,10 +356,10 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
                   const avatar = resolveAvatarUrl(u.avatar_url);
                   const isSelf = currentUserId === u.id;
                   return (
-                    <tr key={u.id} className="hover:bg-[#fffaf3]">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5">
-                          <div className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border border-[#e6c099] bg-[#fff0dd] text-xs font-extrabold text-[#843e20]">
+                    <tr key={u.id} className="transition-colors hover:bg-[#fcf9f3]">
+                      <td className="px-5 py-3.5 align-middle">
+                        <div className="flex items-center gap-3">
+                          <div className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border border-[#e6c099] bg-[#fff0dd] text-xs font-bold text-[#843e20]">
                             {avatar ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
@@ -388,48 +372,48 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
                             )}
                           </div>
                           <div>
-                            <div className="flex items-center gap-1.5 font-bold text-[#222c3d]">
+                            <div className="flex items-center gap-1.5 font-semibold text-[#1d283a]">
                               <span>{u.full_name}</span>
                               {isSelf && (
-                                <span className="rounded bg-[#f8ecd5] px-1.5 py-0.5 text-[10px] font-bold text-[#7c431f]">
+                                <span className="rounded bg-[#f8ecd5] px-1.5 py-0.5 text-[11px] font-semibold text-[#7c431f]">
                                   Bạn
                                 </span>
                               )}
                             </div>
-                            <div className="font-mono text-[10px] text-[#6b7280]">
-                              Tạo: {new Date(u.created_at).toLocaleDateString("vi-VN")}
+                            <div className="text-xs tabular-nums text-[#667085]">
+                              {new Date(u.created_at).toLocaleDateString("vi-VN")}
                             </div>
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="font-medium text-[#222c3d]">{u.email}</div>
-                        <div className="font-mono text-[11px] text-[#596272]">{u.phone}</div>
+                      <td className="px-5 py-3.5 align-middle">
+                        <div className="font-medium text-[#1d283a]">{u.email}</div>
+                        <div className="text-xs tabular-nums text-[#667085]">{u.phone}</div>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-5 py-3.5 align-middle">
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
                             u.role === "admin"
-                              ? "bg-[#253248] text-[#f4ad79]"
+                              ? "bg-[#1d283a] text-[#f4ad79]"
                               : "bg-[#e7f0fe] text-[#345990]"
                           }`}
                         >
-                          {u.role === "admin" && <ShieldCheck className="h-3 w-3" />}
-                          {u.role}
+                          {u.role === "admin" && <ShieldCheck className="h-3.5 w-3.5" />}
+                          {u.role === "admin" ? "Admin" : "Student"}
                         </span>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-5 py-3.5 align-middle">
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
                             u.is_active
                               ? "bg-[#e8f3ec] text-[#246447]"
                               : "bg-[#fff4ee] text-[#8c331f]"
                           }`}
                         >
-                          {u.is_active ? "Đang hoạt động" : "Đã khóa"}
+                          {u.is_active ? "Hoạt động" : "Đã khóa"}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="whitespace-nowrap px-5 py-3.5 align-middle text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
@@ -437,21 +421,21 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
                             onClick={() =>
                               void handleChangeRole(u, u.role === "admin" ? "student" : "admin")
                             }
-                            className="min-h-8 rounded-lg border border-[#e3dfd7] bg-white px-2.5 text-[11px] font-semibold text-[#222c3d] hover:bg-[#fff0dd]"
+                            className="min-h-8 rounded-lg border border-[#e3ddd3] bg-white px-2.5 text-xs font-semibold text-[#222c3d] transition hover:bg-[#fff0dd]"
                           >
                             {busyId === u.id ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : u.role === "admin" ? (
-                              "Hạ về Student"
+                              "Về Student"
                             ) : (
-                              "Nâng lên Admin"
+                              "Lên Admin"
                             )}
                           </button>
                           <button
                             type="button"
                             disabled={busyId === u.id}
                             onClick={() => void handleToggleActive(u)}
-                            className={`min-h-8 rounded-lg px-2.5 text-[11px] font-semibold ${
+                            className={`min-h-8 rounded-lg px-2.5 text-xs font-semibold transition ${
                               u.is_active
                                 ? "border border-[#edc1b1] bg-[#fff4ee] text-[#8c331f] hover:bg-[#fde7dc]"
                                 : "bg-[#246447] text-white"
@@ -463,8 +447,8 @@ export default function AdminUsersTab({ token, currentUserId, onChanged }: Props
                             type="button"
                             disabled={busyId === u.id || isSelf}
                             onClick={() => void handleDelete(u)}
-                            className="rounded-lg p-1.5 text-[#596272] hover:bg-[#fff4ee] hover:text-[#8c331f] disabled:opacity-30"
-                            title={isSelf ? "Không thể tự xóa tài khoản của bạn" : "Xóa tài khoản"}
+                            className="rounded-lg p-1.5 text-[#667085] transition hover:bg-[#fff4ee] hover:text-[#8c331f] disabled:opacity-30"
+                            title="Xóa tài khoản"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>

@@ -195,6 +195,8 @@ class IngestSummaryOut(BaseModel):
     page_count: int = 0
     extracted_chars: int = 0
     ocr_pages: int = 0
+    ocr_provider: str | None = None
+    ocr_model: str | None = None
     doc_parent_chunks: int = 0
     doc_child_chunks: int = 0
 
