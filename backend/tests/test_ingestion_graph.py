@@ -281,3 +281,88 @@ def test_vision_ocr_supports_any_multimodal_model_and_failover():
     assert len(texts2) == 1
     assert prov_name2 == "Groq Llama 4 Scout"
     assert calls == [("p-llama4", 1)]
+
+
+def test_inspect_and_selective_ocr_routing(tmp_path: Path):
+    import fitz
+    from PIL import Image
+
+    from app.ingestion.parsers import inspect_document_file
+
+    # 1. Pure text PDF -> ocr_mode="none", NEVER invokes OCR
+    text_pdf = tmp_path / "text_only.pdf"
+    doc = fitz.open()
+    p1 = doc.new_page()
+    p1.insert_text((72, 72), "Quy che dao tao dai hoc he chinh quy PTIT nam 2026 ap dung cho moi sinh vien.")
+    doc.save(str(text_pdf))
+    doc.close()
+
+    info_text = inspect_document_file(text_pdf)
+    assert info_text.ocr_mode == "none"
+    assert info_text.needs_ocr is False
+    assert info_text.text_pages == 1 and info_text.scan_pages == 0
+
+    spy_ocr = _FakeOCR()
+    parsed_text = parse_document(text_pdf, ocr=spy_ocr)
+    assert spy_ocr.calls == 0
+    assert parsed_text.extra_meta["ocr_pages"] == 0
+    assert "Quy che dao tao" in parsed_text.pages[0].content
+
+    # 2. Mixed PDF (2 text pages + 1 scanned cover image) -> ocr_mode="optional", succeeds even WITHOUT OCR!
+    img_p = tmp_path / "cover.png"
+    Image.new("RGB", (200, 200), color="white").save(str(img_p))
+    mixed_pdf = tmp_path / "mixed.pdf"
+    doc2 = fitz.open()
+    pg1 = doc2.new_page(width=200, height=200)
+    pg1.insert_image(fitz.Rect(10, 10, 190, 190), filename=str(img_p))
+    pg2 = doc2.new_page()
+    pg2.insert_text((72, 72), "Dieu 1: Pham vi dieu chinh va doi tuong ap dung quy dinh dao tao tu xa PTIT.")
+    pg3 = doc2.new_page()
+    pg3.insert_text((72, 72), "Dieu 2: Chuong trinh dao tao tin chi va dieu kien tot nghiep dai hoc.")
+    doc2.save(str(mixed_pdf))
+    doc2.close()
+
+    info_mixed = inspect_document_file(mixed_pdf)
+    assert info_mixed.ocr_mode == "optional"
+    assert info_mixed.text_pages == 2 and info_mixed.scan_pages == 1
+    assert info_mixed.needs_ocr is False
+
+    # Auto mode skips OCR when majority is native text (does NOT fail even when ocr=None!)
+    parsed_mixed_auto = parse_document(mixed_pdf, overrides={"use_ocr": "auto"}, ocr=None)
+    assert parsed_mixed_auto.extra_meta["ocr_pages"] == 0
+    by_page = {p.page_number: p.content for p in parsed_mixed_auto.pages}
+    assert "Dieu 1" in by_page[2]
+    assert "Dieu 2" in by_page[3]
+
+    # Explicit use_ocr="on" on mixed PDF is best-effort: keeps native text even if ocr=None
+    parsed_mixed_best_effort = parse_document(mixed_pdf, overrides={"use_ocr": "on"}, ocr=None)
+    by_page_be = {p.page_number: p.content for p in parsed_mixed_best_effort.pages}
+    assert "Dieu 2" in by_page_be[3]
+
+    # Explicit use_ocr="on" with a working OCR enriches the scanned page too
+    spy_ocr2 = _FakeOCR("# Trang bia quy dinh dao tao tu xa")
+    parsed_mixed_with_ocr = parse_document(mixed_pdf, overrides={"use_ocr": "on"}, ocr=spy_ocr2)
+    assert spy_ocr2.calls == 1
+    assert parsed_mixed_with_ocr.extra_meta["ocr_pages"] == 1
+    by_page_ocr = {p.page_number: p.content for p in parsed_mixed_with_ocr.pages}
+    assert "Trang bia" in by_page_ocr[1]
+
+    # 3. Pure scanned PDF & Image -> ocr_mode="required"
+    scan_pdf = tmp_path / "pure_scan.pdf"
+    doc3 = fitz.open()
+    pg = doc3.new_page(width=200, height=200)
+    pg.insert_image(fitz.Rect(10, 10, 190, 190), filename=str(img_p))
+    doc3.save(str(scan_pdf))
+    doc3.close()
+
+    info_scan = inspect_document_file(scan_pdf)
+    assert info_scan.ocr_mode == "required" and info_scan.needs_ocr is True
+
+    info_img = inspect_document_file(img_p)
+    assert info_img.ocr_mode == "required" and info_img.needs_ocr is True
+
+    # 4. Plain markdown / CSV -> ocr_mode="none"
+    md_p = tmp_path / "plain.md"
+    md_p.write_text("# Thong bao\nNoi dung chinh thuc PTIT.", encoding="utf-8")
+    info_md = inspect_document_file(md_p)
+    assert info_md.ocr_mode == "none" and info_md.needs_ocr is False

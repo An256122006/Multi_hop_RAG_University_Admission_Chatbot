@@ -179,6 +179,19 @@ export interface IngestSummary {
   doc_child_chunks?: number;
 }
 
+export interface DocumentInspection {
+  filename: string;
+  extension: string;
+  file_kind: string;
+  page_count: number;
+  text_pages: number;
+  scan_pages: number;
+  native_chars: number;
+  ocr_mode: "none" | "optional" | "required";
+  needs_ocr: boolean;
+  summary: string;
+}
+
 export type UserRole = "admin" | "student";
 
 export interface UserProfile {

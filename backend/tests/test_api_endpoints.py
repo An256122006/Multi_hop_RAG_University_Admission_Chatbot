@@ -117,7 +117,16 @@ def test_full_api_lifecycle(tmp_path: Path):
         assert listed.status_code == 200
         assert len(listed.json()) == 1
 
-        # 8. Admin Document Upload (Markdown + CSV + reject unextractable image-only PDF without OCR)
+        # 8. Admin Document Inspect + Upload (Markdown + CSV + reject unextractable upload)
+        insp = client.post(
+            "/api/admin/documents/inspect",
+            headers=headers,
+            files={"file": ("chi_tieu.csv", "Ngành,Chỉ tiêu\nCNTT,700\n", "text/csv")},
+        )
+        assert insp.status_code == 200
+        assert insp.json()["ocr_mode"] == "none"
+        assert insp.json()["needs_ocr"] is False
+
         upload = client.post(
             "/api/admin/documents/upload",
             headers=headers,

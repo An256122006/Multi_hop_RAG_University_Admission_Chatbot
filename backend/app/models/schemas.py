@@ -201,6 +201,19 @@ class IngestSummaryOut(BaseModel):
     doc_child_chunks: int = 0
 
 
+class DocumentInspectOut(BaseModel):
+    filename: str
+    extension: str
+    file_kind: str
+    page_count: int
+    text_pages: int
+    scan_pages: int
+    native_chars: int
+    ocr_mode: Literal["none", "optional", "required"]
+    needs_ocr: bool
+    summary: str
+
+
 # --- Auth, RBAC (admin | student) & Profile ---
 UserRole = Literal["admin", "student"]
 

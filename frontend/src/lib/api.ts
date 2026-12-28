@@ -14,6 +14,7 @@ import type {
   ChatResponse,
   CitationItem,
   DetailedFeedbackItem,
+  DocumentInspection,
   DocumentParentChunk,
   FailoverEvent,
   IndexedDocument,
@@ -453,6 +454,20 @@ export async function fetchDocuments(token?: string): Promise<IndexedDocument[]>
   const res = await authFetch("/api/admin/documents", {
     headers: adminHeaders(token),
     cache: "no-store",
+  });
+  return handleJson(res);
+}
+
+export async function inspectDocument(
+  token: string,
+  file: File
+): Promise<DocumentInspection> {
+  const fd = new FormData();
+  fd.append("file", file);
+  const res = await authFetch("/api/admin/documents/inspect", {
+    method: "POST",
+    headers: adminHeaders(token, false),
+    body: fd,
   });
   return handleJson(res);
 }

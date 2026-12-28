@@ -21,11 +21,17 @@ import {
   fetchDocumentChunks,
   fetchDocuments,
   fetchProviders,
+  inspectDocument,
   reindexDocuments,
   replaceDocument,
   uploadDocument,
 } from "@/lib/api";
-import type { DocumentParentChunk, IndexedDocument, LLMProvider } from "@/lib/types";
+import type {
+  DocumentInspection,
+  DocumentParentChunk,
+  IndexedDocument,
+  LLMProvider,
+} from "@/lib/types";
 
 interface Props {
   token: string;
@@ -64,6 +70,9 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
 
   const [file, setFile] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [inspection, setInspection] = useState<DocumentInspection | null>(null);
+  const [inspecting, setInspecting] = useState(false);
+  const [enableOptionalOcr, setEnableOptionalOcr] = useState(false);
   const [docTitle, setDocTitle] = useState("");
   const [docType, setDocType] = useState("admission");
   const [academicYear, setAcademicYear] = useState("2025-2026");
@@ -119,6 +128,32 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
   const totalChildren = docs.reduce((s, d) => s + d.child_chunk_count, 0);
   const indexedCount = docs.filter((d) => d.parent_chunk_count > 0).length;
 
+  const handleSelectFile = useCallback(
+    async (selected: File | null) => {
+      setFile(selected);
+      setInspection(null);
+      setEnableOptionalOcr(false);
+      setError(null);
+      setStatusMsg(null);
+      if (!selected) return;
+      setInspecting(true);
+      try {
+        const info = await inspectDocument(token, selected);
+        setInspection(info);
+        setEnableOptionalOcr(info.ocr_mode === "optional" && info.needs_ocr);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Không thể kiểm tra định dạng tệp.");
+      } finally {
+        setInspecting(false);
+      }
+    },
+    [token]
+  );
+
+  const showOcrSelector =
+    inspection?.ocr_mode === "required" ||
+    (inspection?.ocr_mode === "optional" && enableOptionalOcr);
+
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) return;
@@ -131,7 +166,16 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
       fd.append("doc_title", docTitle);
       fd.append("doc_type", docType);
       fd.append("academic_year", academicYear);
-      if (ocrProviderId) {
+      const useOcrFlag =
+        inspection?.ocr_mode === "none"
+          ? "off"
+          : inspection?.ocr_mode === "optional"
+            ? enableOptionalOcr
+              ? "on"
+              : "off"
+            : "auto";
+      fd.append("use_ocr", useOcrFlag);
+      if (showOcrSelector && ocrProviderId) {
         fd.append("ocr_provider_id", ocrProviderId);
       }
       const summary = await uploadDocument(token, fd);
@@ -144,6 +188,8 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
         `Đã nạp ${summary.doc_id ?? ""}: ${(summary.extracted_chars ?? 0).toLocaleString("vi-VN")} ký tự · ${summary.page_count ?? 1} trang${ocrNote} · ${summary.doc_parent_chunks ?? 0}P / ${summary.doc_child_chunks ?? 0}C.`
       );
       setFile(null);
+      setInspection(null);
+      setEnableOptionalOcr(false);
       setDocTitle("");
       await loadDocs();
       onChanged?.();
@@ -294,8 +340,8 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
           onDrop={(e) => {
             e.preventDefault();
             setDragOver(false);
-            const dropped = e.dataTransfer.files?.[0];
-            if (dropped) setFile(dropped);
+            const dropped = e.dataTransfer.files?.[0] ?? null;
+            if (dropped) void handleSelectFile(dropped);
           }}
           className={`mb-4 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-6 text-center transition ${
             dragOver
@@ -314,14 +360,60 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
           <input
             type="file"
             onChange={(e) => {
-              setFile(e.target.files?.[0] ?? null);
+              void handleSelectFile(e.target.files?.[0] ?? null);
               e.target.value = "";
             }}
             className="hidden"
           />
         </label>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Auto-detected OCR classification strip */}
+        {(inspecting || inspection) && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ece7de] bg-[#faf8f4] px-3.5 py-2.5 text-[13px]">
+            {inspecting ? (
+              <span className="inline-flex items-center gap-2 text-[#596272]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#9a4524]" />
+                Đang kiểm tra tệp...
+              </span>
+            ) : (
+              inspection && (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        inspection.ocr_mode === "none"
+                          ? "bg-[#e8f3ec] text-[#246447]"
+                          : inspection.ocr_mode === "required"
+                            ? "bg-[#fff4e2] text-[#843e20]"
+                            : "bg-[#e7f0fe] text-[#345990]"
+                      }`}
+                    >
+                      {inspection.ocr_mode === "none"
+                        ? "Không cần OCR"
+                        : inspection.ocr_mode === "required"
+                          ? "Bắt buộc dùng OCR"
+                          : "OCR tùy chọn"}
+                    </span>
+                    <span className="text-[#222c3d]">{inspection.summary}</span>
+                  </div>
+                  {inspection.ocr_mode === "optional" && (
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#1d283a]">
+                      <input
+                        type="checkbox"
+                        checked={enableOptionalOcr}
+                        onChange={(e) => setEnableOptionalOcr(e.target.checked)}
+                        className="size-4 rounded border-[#cfc7ba] accent-[#1d283a]"
+                      />
+                      Chạy OCR cho {inspection.scan_pages} trang ảnh
+                    </label>
+                  )}
+                </>
+              )
+            )}
+          </div>
+        )}
+
+        <div className={`grid gap-3 sm:grid-cols-2 ${showOcrSelector ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
           <div>
             <label className="mb-1 block text-xs font-semibold text-[#344054]">Tiêu đề hiển thị</label>
             <input
@@ -354,21 +446,23 @@ export default function AdminDocumentsTab({ token, onChanged }: Props) {
               className={inputCls}
             />
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-[#344054]">Model OCR</label>
-            <select
-              value={ocrProviderId}
-              onChange={(e) => setOcrProviderId(e.target.value)}
-              className={inputCls}
-            >
-              <option value="">Tự động (mọi model đọc ảnh)</option>
-              {providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  #{p.priority} · {p.name} ({p.model_name})
-                </option>
-              ))}
-            </select>
-          </div>
+          {showOcrSelector && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#344054]">Model OCR</label>
+              <select
+                value={ocrProviderId}
+                onChange={(e) => setOcrProviderId(e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Tự động (mọi model đọc ảnh)</option>
+                {providers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    #{p.priority} · {p.name} ({p.model_name})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="mt-4 flex justify-end">

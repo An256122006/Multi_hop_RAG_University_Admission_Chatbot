@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -10,8 +11,9 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
 from app.api.deps import AppContainer, get_container, require_admin
+from app.ingestion.parsers import inspect_document_file
 from app.ingestion.pipeline import DocumentExtractionError
-from app.models.schemas import IndexedDocumentOut, IngestSummaryOut
+from app.models.schemas import DocumentInspectOut, IndexedDocumentOut, IngestSummaryOut
 
 router = APIRouter(
     prefix="/api/admin/documents",
@@ -69,6 +71,44 @@ async def list_documents(
     return [IndexedDocumentOut(**dict(r)) for r in rows]
 
 
+@router.post("/inspect", response_model=DocumentInspectOut)
+async def inspect_document_before_upload(
+    file: UploadFile = File(...),
+) -> DocumentInspectOut:
+    """Inspect a file locally (0 AI calls) to detect whether OCR is required, optional, or not needed."""
+    filename = Path(file.filename or "uploaded.txt").name
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="File tải lên rỗng.")
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Tệp vượt quá 100 MB.")
+
+    suffix = Path(_safe_filename(filename)).suffix
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        tmp.write(content)
+        tmp_path = Path(tmp.name)
+
+    try:
+        info = await run_in_threadpool(inspect_document_file, tmp_path, filename)
+    except DocumentExtractionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+    return DocumentInspectOut(
+        filename=info.filename,
+        extension=info.extension,
+        file_kind=info.file_kind,
+        page_count=info.page_count,
+        text_pages=info.text_pages,
+        scan_pages=info.scan_pages,
+        native_chars=info.native_chars,
+        ocr_mode=info.ocr_mode,  # type: ignore[arg-type]
+        needs_ocr=info.needs_ocr,
+        summary=info.summary,
+    )
+
+
 @router.post("/upload", response_model=IngestSummaryOut)
 async def upload_and_ingest_document(
     file: UploadFile = File(...),
@@ -77,6 +117,7 @@ async def upload_and_ingest_document(
     doc_type: str = Form(default="admission"),
     academic_year: str = Form(default="2025-2026"),
     source_url: str = Form(default=""),
+    use_ocr: str = Form(default="auto"),
     ocr_provider_id: str = Form(default=""),
     container: AppContainer = Depends(get_container),
 ) -> IngestSummaryOut:
@@ -94,6 +135,7 @@ async def upload_and_ingest_document(
         "doc_type": doc_type.strip(),
         "academic_year": academic_year.strip(),
         "source_url": source_url.strip(),
+        "use_ocr": use_ocr.strip() or "auto",
         "ocr_provider_id": ocr_provider_id.strip(),
     }
     return await _ingest_upload(
@@ -109,6 +151,7 @@ async def replace_existing_document(
     doc_type: str = Form(default=""),
     academic_year: str = Form(default=""),
     source_url: str = Form(default=""),
+    use_ocr: str = Form(default="auto"),
     ocr_provider_id: str = Form(default=""),
     container: AppContainer = Depends(get_container),
 ) -> IngestSummaryOut:
@@ -140,6 +183,7 @@ async def replace_existing_document(
         "doc_type": doc_type.strip() or str(existing["doc_type"]),
         "academic_year": academic_year.strip() or str(existing["academic_year"]),
         "source_url": source_url.strip() or str(existing.get("source_url") or ""),
+        "use_ocr": use_ocr.strip() or "auto",
         "ocr_provider_id": ocr_provider_id.strip(),
     }
     return await _ingest_upload(

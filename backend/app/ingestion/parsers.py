@@ -87,6 +87,20 @@ class DocumentExtractionError(ValueError):
 
 
 @dataclass
+class DocumentInspection:
+    filename: str
+    extension: str
+    file_kind: str
+    page_count: int
+    text_pages: int
+    scan_pages: int
+    native_chars: int
+    ocr_mode: str  # "none" | "optional" | "required"
+    needs_ocr: bool
+    summary: str
+
+
+@dataclass
 class ParsedPage:
     page_number: int
     content: str
@@ -332,26 +346,47 @@ def parse_markdown_file(path: Path, overrides: dict[str, str] | None = None) -> 
 
 
 # ----------------------------------------------------------------------------
-# PDF / XPS / EPUB / MOBI / FB2 / CBZ (PyMuPDF) with OCR for scanned pages
+# PDF / XPS / EPUB / MOBI / FB2 / CBZ (PyMuPDF) with smart OCR detection
 # ----------------------------------------------------------------------------
-def _page_has_visuals(page: Any) -> bool:
+def _page_is_scanned_image(page: Any) -> bool:
+    """Return True only when a low-text page holds a large raster scan/photo (ignore logos & lines)."""
     try:
-        if page.get_images(full=False):
-            return True
-        return len(page.get_drawings()) > 10
+        rect = page.rect
+        page_area = max(float(rect.width * rect.height), 1.0)
+        infos = page.get_image_info(xrefs=False)
+        if infos:
+            for info in infos:
+                w = int(info.get("width") or 0)
+                h = int(info.get("height") or 0)
+                bbox = info.get("bbox")
+                coverage = 0.0
+                if bbox and len(bbox) == 4:
+                    bw = max(0.0, float(bbox[2]) - float(bbox[0]))
+                    bh = max(0.0, float(bbox[3]) - float(bbox[1]))
+                    coverage = (bw * bh) / page_area
+                if coverage >= 0.15 or (w >= 300 and h >= 300):
+                    return True
+            return False
+        return bool(page.get_images(full=False))
     except Exception:
-        return True
+        return bool(page.get_images(full=False))
+
+
+def _resolve_use_ocr(overrides: dict[str, str] | None) -> str:
+    val = ((overrides or {}).get("use_ocr") or "auto").strip().lower()
+    return val if val in ("auto", "on", "off") else "auto"
 
 
 def parse_pdf_file(
     path: Path, overrides: dict[str, str] | None = None, ocr: VisionOCR | None = None
 ) -> ParsedDocument:
-    """Parse PDF-like documents via PyMuPDF (exact page numbers + tables); OCR image-only pages."""
+    """Parse PDF-like documents via PyMuPDF; run OCR only on true scanned pages when needed."""
     import fitz  # PyMuPDF
 
     page_texts: list[list[Any]] = []  # [page_number, content]
     ocr_targets: list[int] = []
     ocr_images: list[bytes] = []
+    text_pages = 0
 
     try:
         doc = fitz.open(str(path))
@@ -360,7 +395,9 @@ def parse_pdf_file(
 
     with doc:
         if doc.needs_pass:
-            raise DocumentExtractionError(f"Tệp '{path.name}' được đặt mật khẩu, hãy gỡ mật khẩu rồi tải lên lại.")
+            raise DocumentExtractionError(
+                f"Tệp '{path.name}' được đặt mật khẩu, hãy gỡ mật khẩu rồi tải lên lại."
+            )
         for idx, page in enumerate(doc, start=1):
             parts: list[str] = []
             try:
@@ -378,26 +415,70 @@ def parse_pdf_file(
                 parts.insert(0, plain)
 
             combined = _normalize_text("\n\n".join(parts))
-            if len(combined) < MIN_PAGE_CHARS and _page_has_visuals(page):
+            if len(combined) >= MIN_PAGE_CHARS:
+                text_pages += 1
+            elif _page_is_scanned_image(page):
                 ocr_targets.append(len(page_texts))
                 ocr_images.append(page.get_pixmap(dpi=OCR_DPI).tobytes("png"))
             page_texts.append([idx, combined])
 
-    ocr_meta: dict[str, Any] = {"ocr_pages": len(ocr_images)}
+    native_chars = sum(len(c) for _, c in page_texts)
+    scan_pages = len(ocr_images)
+    use_ocr = _resolve_use_ocr(overrides)
     preferred_ocr = (overrides or {}).get("ocr_provider_id") or None
-    if ocr_images:
-        logger.info("OCR %d image-only page(s) of %s", len(ocr_images), path.name)
-        ocr_texts = _run_ocr(
-            ocr,
-            ocr_images,
+
+    if scan_pages == 0:
+        detected_mode = "none"
+    elif text_pages == 0 or native_chars < 20:
+        detected_mode = "required"
+    else:
+        detected_mode = "optional"
+
+    ocr_meta: dict[str, Any] = {"ocr_pages": 0, "ocr_mode": detected_mode}
+    should_run_ocr = False
+    ocr_is_strict = False
+    if detected_mode == "required":
+        if use_ocr == "off":
+            raise DocumentExtractionError(
+                f"Tệp '{path.name}' là bản scan ({scan_pages} trang ảnh, không có chữ gốc) nên bắt buộc cần bật OCR."
+            )
+        should_run_ocr = True
+        ocr_is_strict = True
+    elif detected_mode == "optional":
+        if use_ocr == "on" or (use_ocr == "auto" and scan_pages >= text_pages):
+            should_run_ocr = True
+            ocr_is_strict = False
+
+    if should_run_ocr and ocr_images:
+        logger.info(
+            "OCR %d scanned page(s) of %s (mode=%s, strict=%s)",
+            len(ocr_images),
             path.name,
-            preferred_provider_id=preferred_ocr,
-            ocr_meta=ocr_meta,
+            detected_mode,
+            ocr_is_strict,
         )
-        for target, text in zip(ocr_targets, ocr_texts):
-            text = _normalize_text(text)
-            if len(text) > len(page_texts[target][1]):
-                page_texts[target][1] = text
+        try:
+            ocr_texts = _run_ocr(
+                ocr,
+                ocr_images,
+                path.name,
+                preferred_provider_id=preferred_ocr,
+                ocr_meta=ocr_meta,
+            )
+            ocr_meta["ocr_pages"] = len(ocr_images)
+            for target, text in zip(ocr_targets, ocr_texts):
+                text = _normalize_text(text)
+                if len(text) > len(page_texts[target][1]):
+                    page_texts[target][1] = text
+        except DocumentExtractionError as exc:
+            if ocr_is_strict:
+                raise
+            logger.warning(
+                "Optional OCR skipped for mixed PDF %s (%d native text pages kept): %s",
+                path.name,
+                text_pages,
+                exc,
+            )
 
     pages = [ParsedPage(page_number=n, content=c) for n, c in page_texts]
     return _build_doc(path, overrides, pages, extra=ocr_meta)
@@ -409,11 +490,15 @@ def parse_pdf_file(
 def parse_image_file(
     path: Path, overrides: dict[str, str] | None = None, ocr: VisionOCR | None = None
 ) -> ParsedDocument:
+    if _resolve_use_ocr(overrides) == "off":
+        raise DocumentExtractionError(
+            f"Tệp '{path.name}' là tệp ảnh nên bắt buộc cần bật OCR để trích xuất chữ."
+        )
     try:
         frames = _image_bytes_to_pngs(path.read_bytes(), max_frames=MAX_OCR_IMAGES + 1)
     except Exception as exc:
         raise DocumentExtractionError(f"Không đọc được ảnh '{path.name}': {exc}") from exc
-    ocr_meta: dict[str, Any] = {"ocr_pages": len(frames)}
+    ocr_meta: dict[str, Any] = {"ocr_pages": len(frames), "ocr_mode": "required"}
     preferred_ocr = (overrides or {}).get("ocr_provider_id") or None
     texts = _run_ocr(
         ocr,
@@ -427,16 +512,9 @@ def parse_image_file(
 
 
 # ----------------------------------------------------------------------------
-# Word (DOCX) — document order preserved, embedded scans OCR'd
+# Word (DOCX) — document order preserved, embedded scans OCR'd only when needed
 # ----------------------------------------------------------------------------
-def _ocr_embedded_images(
-    blobs: list[bytes],
-    ocr: VisionOCR | None,
-    filename: str,
-    *,
-    preferred_provider_id: str | None = None,
-    ocr_meta: dict[str, Any] | None = None,
-) -> list[str]:
+def _extract_large_image_frames(blobs: list[bytes]) -> list[bytes]:
     images: list[bytes] = []
     for blob in blobs:
         if len(blob) < MIN_EMBEDDED_IMAGE_BYTES:
@@ -445,9 +523,26 @@ def _ocr_embedded_images(
             images.extend(_image_bytes_to_pngs(blob, max_frames=5))
         except Exception:
             continue  # EMF/WMF or unsupported vector images
+    return images
+
+
+def _ocr_embedded_images(
+    blobs: list[bytes],
+    ocr: VisionOCR | None,
+    filename: str,
+    *,
+    strict: bool = False,
+    preferred_provider_id: str | None = None,
+    ocr_meta: dict[str, Any] | None = None,
+) -> list[str]:
+    images = _extract_large_image_frames(blobs)
     if not images:
         return []
     if ocr is None or not ocr.available:
+        if strict:
+            raise DocumentExtractionError(
+                f"Tệp '{filename}' chỉ chứa ảnh chụp (không có chữ gốc) nên cần model hỗ trợ OCR."
+            )
         logger.warning("Skipping OCR of %d embedded image(s) in %s (no LLM provider enabled)", len(images), filename)
         return []
     try:
@@ -463,6 +558,8 @@ def _ocr_embedded_images(
             if t.strip()
         ]
     except DocumentExtractionError as exc:
+        if strict:
+            raise
         logger.warning("Embedded image OCR failed for %s: %s", filename, exc)
         return []
 
@@ -509,13 +606,23 @@ def parse_docx_file(
         for rel in doc.part.rels.values()
         if "image" in rel.reltype and not rel.is_external
     ]
+    native_text = _normalize_text("\n\n".join(blocks))
+    use_ocr = _resolve_use_ocr(overrides)
     ocr_meta: dict[str, Any] = {}
     preferred_ocr = (overrides or {}).get("ocr_provider_id") or None
-    ocr_texts = _ocr_embedded_images(
-        image_blobs, ocr, path.name, preferred_provider_id=preferred_ocr, ocr_meta=ocr_meta
-    )
-    if ocr_texts:
-        blocks.append("## Nội dung từ hình ảnh trong tài liệu\n\n" + "\n\n".join(ocr_texts))
+    ocr_texts: list[str] = []
+    # Only run OCR on embedded DOCX images when there is no native text OR user opted in
+    if image_blobs and use_ocr != "off" and (len(native_text) < 20 or use_ocr == "on"):
+        ocr_texts = _ocr_embedded_images(
+            image_blobs,
+            ocr,
+            path.name,
+            strict=len(native_text) < 20,
+            preferred_provider_id=preferred_ocr,
+            ocr_meta=ocr_meta,
+        )
+        if ocr_texts:
+            blocks.append("## Nội dung từ hình ảnh trong tài liệu\n\n" + "\n\n".join(ocr_texts))
 
     full_text = _normalize_text("\n\n".join(blocks))
     return _build_doc(
@@ -588,11 +695,19 @@ def parse_pptx_file(
             if notes:
                 parts.append(f"Ghi chú: {notes}")
 
-        ocr_texts = _ocr_embedded_images(
-            pictures, ocr, path.name, preferred_provider_id=preferred_ocr, ocr_meta=ocr_meta
-        )
-        ocr_count += len(ocr_texts)
-        parts.extend(ocr_texts)
+        use_ocr = _resolve_use_ocr(overrides)
+        slide_native_len = sum(len(p) for p in parts)
+        if pictures and use_ocr != "off" and (slide_native_len < MIN_PAGE_CHARS or use_ocr == "on"):
+            ocr_texts = _ocr_embedded_images(
+                pictures,
+                ocr,
+                path.name,
+                strict=False,
+                preferred_provider_id=preferred_ocr,
+                ocr_meta=ocr_meta,
+            )
+            ocr_count += len(ocr_texts)
+            parts.extend(ocr_texts)
         pages.append(ParsedPage(page_number=idx, content=_normalize_text("\n\n".join(parts))))
 
     return _build_doc(
@@ -849,4 +964,289 @@ def parse_document(
     raise DocumentExtractionError(
         f"Không nhận diện được định dạng '{ext or path.name}'. "
         "Hãy chuyển sang PDF, Word, Excel, PowerPoint, ảnh hoặc văn bản thuần rồi tải lên."
+    )
+
+
+# ----------------------------------------------------------------------------
+# Lightweight pre-upload inspection (determines whether OCR is needed — 0 AI calls)
+# ----------------------------------------------------------------------------
+def inspect_document_file(path: Path, display_name: str | None = None) -> DocumentInspection:
+    """Fast local inspection classifying a file into `none` | `optional` | `required` OCR mode."""
+    filename = display_name or path.name
+    ext = path.suffix.lower()
+
+    # 1. Pure text / markup / spreadsheet / structured data — NEVER need OCR
+    if ext in TEXT_EXTENSIONS:
+        chars = len(_normalize_text(_read_text(path)))
+        return DocumentInspection(
+            filename=filename,
+            extension=ext,
+            file_kind="text",
+            page_count=1,
+            text_pages=1 if chars > 0 else 0,
+            scan_pages=0,
+            native_chars=chars,
+            ocr_mode="none",
+            needs_ocr=False,
+            summary="Tệp văn bản thuần — đọc trực tiếp, không cần OCR",
+        )
+
+    if ext in SHEET_EXTENSIONS or ext in LEGACY_SHEET_EXTENSIONS or ext in DELIMITED_EXTENSIONS:
+        parsed = parse_document(path)
+        chars = parsed.total_chars
+        return DocumentInspection(
+            filename=filename,
+            extension=ext,
+            file_kind="spreadsheet",
+            page_count=len(parsed.pages),
+            text_pages=len(parsed.pages),
+            scan_pages=0,
+            native_chars=chars,
+            ocr_mode="none",
+            needs_ocr=False,
+            summary=f"Bảng tính ({len(parsed.pages)} trang tính) — đọc trực tiếp, không cần OCR",
+        )
+
+    if ext in HTML_EXTENSIONS or ext in DATA_EXTENSIONS or ext in RTF_EXTENSIONS:
+        parsed = parse_document(path)
+        chars = parsed.total_chars
+        return DocumentInspection(
+            filename=filename,
+            extension=ext,
+            file_kind="html" if ext in HTML_EXTENSIONS else "data",
+            page_count=len(parsed.pages),
+            text_pages=1 if chars > 0 else 0,
+            scan_pages=0,
+            native_chars=chars,
+            ocr_mode="none",
+            needs_ocr=False,
+            summary="Tệp văn bản có cấu trúc — đọc trực tiếp, không cần OCR",
+        )
+
+    # 2. Pure images — ALWAYS require OCR
+    if ext in IMAGE_EXTENSIONS:
+        try:
+            frames = _image_bytes_to_pngs(path.read_bytes(), max_frames=MAX_OCR_IMAGES + 1)
+            n = len(frames)
+        except Exception as exc:
+            raise DocumentExtractionError(f"Không đọc được ảnh '{filename}': {exc}") from exc
+        return DocumentInspection(
+            filename=filename,
+            extension=ext,
+            file_kind="image",
+            page_count=n,
+            text_pages=0,
+            scan_pages=n,
+            native_chars=0,
+            ocr_mode="required",
+            needs_ocr=True,
+            summary=f"Tệp ảnh ({n} trang) — cần dùng Model OCR",
+        )
+
+    # 3. PDF / XPS / EPUB — inspect native text layer vs scanned pages
+    if ext in FITZ_EXTENSIONS:
+        import fitz
+
+        try:
+            doc = fitz.open(str(path))
+        except Exception as exc:
+            raise DocumentExtractionError(f"Không mở được tệp '{filename}': {exc}") from exc
+        text_pages = 0
+        scan_pages = 0
+        native_chars = 0
+        with doc:
+            if doc.needs_pass:
+                raise DocumentExtractionError(
+                    f"Tệp '{filename}' được đặt mật khẩu, hãy gỡ mật khẩu rồi tải lên lại."
+                )
+            total_pages = doc.page_count
+            for page in doc:
+                plain = _normalize_text(page.get_text("text"))
+                native_chars += len(plain)
+                if len(plain) >= MIN_PAGE_CHARS:
+                    text_pages += 1
+                elif _page_is_scanned_image(page):
+                    scan_pages += 1
+
+        if scan_pages == 0:
+            mode = "none"
+            needs = False
+            summary = f"PDF văn bản gốc ({total_pages} trang) — đọc trực tiếp, không cần OCR"
+        elif text_pages == 0 or native_chars < 20:
+            mode = "required"
+            needs = True
+            summary = f"PDF bản scan ({scan_pages}/{total_pages} trang không có chữ gốc) — cần dùng Model OCR"
+        else:
+            mode = "optional"
+            needs = scan_pages >= text_pages
+            summary = (
+                f"PDF hỗn hợp ({text_pages} trang chữ gốc, {scan_pages} trang ảnh) — "
+                + ("khuyên bật OCR cho trang ảnh" if needs else "có thể đọc trực tiếp không cần OCR")
+            )
+        return DocumentInspection(
+            filename=filename,
+            extension=ext,
+            file_kind="pdf",
+            page_count=total_pages,
+            text_pages=text_pages,
+            scan_pages=scan_pages,
+            native_chars=native_chars,
+            ocr_mode=mode,
+            needs_ocr=needs,
+            summary=summary,
+        )
+
+    # 4. Word (DOCX)
+    if ext in WORD_EXTENSIONS:
+        from docx import Document
+
+        try:
+            doc = Document(str(path))
+        except Exception as exc:
+            raise DocumentExtractionError(f"Không mở được tệp Word '{filename}': {exc}") from exc
+        para_chars = sum(len(p.text.strip()) for p in doc.paragraphs)
+        tbl_chars = sum(
+            len(cell.text.strip())
+            for tbl in doc.tables
+            for row in tbl.rows
+            for cell in row.cells
+        )
+        native_chars = para_chars + tbl_chars
+        large_imgs = sum(
+            1
+            for rel in doc.part.rels.values()
+            if "image" in rel.reltype
+            and not rel.is_external
+            and len(rel.target_part.blob) >= MIN_EMBEDDED_IMAGE_BYTES
+        )
+        if large_imgs == 0:
+            mode, needs = "none", False
+            summary = "Tệp Word có chữ gốc — đọc trực tiếp, không cần OCR"
+        elif native_chars < 20:
+            mode, needs = "required", True
+            summary = f"Tệp Word chỉ chứa ảnh ({large_imgs} ảnh) — cần dùng Model OCR"
+        else:
+            mode, needs = "optional", False
+            summary = f"Tệp Word có chữ gốc (+ {large_imgs} ảnh nhúng) — không cần OCR"
+        return DocumentInspection(
+            filename=filename,
+            extension=ext,
+            file_kind="word",
+            page_count=1,
+            text_pages=1 if native_chars >= 20 else 0,
+            scan_pages=large_imgs,
+            native_chars=native_chars,
+            ocr_mode=mode,
+            needs_ocr=needs,
+            summary=summary,
+        )
+
+    # 5. PowerPoint (PPTX)
+    if ext in SLIDE_EXTENSIONS:
+        from pptx import Presentation
+        from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+        try:
+            prs = Presentation(str(path))
+        except Exception as exc:
+            raise DocumentExtractionError(f"Không mở được tệp PowerPoint '{filename}': {exc}") from exc
+        total_slides = len(prs.slides)
+        text_slides = 0
+        img_slides = 0
+        native_chars = 0
+        for slide in prs.slides:
+            s_chars = 0
+            has_large_pic = False
+            for shape in _iter_shapes(slide.shapes):
+                if getattr(shape, "has_text_frame", False) and shape.has_text_frame:
+                    s_chars += len(shape.text_frame.text.strip())
+                elif getattr(shape, "has_table", False) and shape.has_table:
+                    s_chars += sum(len(c.text.strip()) for r in shape.table.rows for c in r.cells)
+                elif shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
+                    try:
+                        if len(shape.image.blob) >= MIN_EMBEDDED_IMAGE_BYTES:
+                            has_large_pic = True
+                    except Exception:
+                        pass
+            native_chars += s_chars
+            if s_chars >= MIN_PAGE_CHARS:
+                text_slides += 1
+            elif has_large_pic:
+                img_slides += 1
+
+        if img_slides == 0:
+            mode, needs = "none", False
+            summary = f"PowerPoint ({total_slides} slide chữ gốc) — đọc trực tiếp, không cần OCR"
+        elif text_slides == 0 or native_chars < 20:
+            mode, needs = "required", True
+            summary = f"PowerPoint dạng ảnh ({img_slides} slide) — cần dùng Model OCR"
+        else:
+            mode, needs = "optional", False
+            summary = f"PowerPoint ({text_slides}/{total_slides} slide chữ gốc, {img_slides} slide ảnh) — không bắt buộc OCR"
+        return DocumentInspection(
+            filename=filename,
+            extension=ext,
+            file_kind="slide",
+            page_count=total_slides,
+            text_pages=text_slides,
+            scan_pages=img_slides,
+            native_chars=native_chars,
+            ocr_mode=mode,
+            needs_ocr=needs,
+            summary=summary,
+        )
+
+    # 6. Legacy Office formats
+    if ext in OFFICE_CONVERT_TARGETS:
+        return DocumentInspection(
+            filename=filename,
+            extension=ext,
+            file_kind="legacy_office",
+            page_count=1,
+            text_pages=1,
+            scan_pages=0,
+            native_chars=0,
+            ocr_mode="none",
+            needs_ocr=False,
+            summary=f"Tệp Office cũ ({ext}) — chuyển đổi sang văn bản trực tiếp",
+        )
+
+    # 7. Unknown extension probe
+    raw = path.read_bytes()
+    if _looks_like_text(raw):
+        chars = len(_normalize_text(_decode_bytes(raw)))
+        return DocumentInspection(
+            filename=filename,
+            extension=ext,
+            file_kind="text",
+            page_count=1,
+            text_pages=1 if chars > 0 else 0,
+            scan_pages=0,
+            native_chars=chars,
+            ocr_mode="none",
+            needs_ocr=False,
+            summary="Tệp văn bản — đọc trực tiếp, không cần OCR",
+        )
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(raw)):
+            pass
+        return DocumentInspection(
+            filename=filename,
+            extension=ext,
+            file_kind="image",
+            page_count=1,
+            text_pages=0,
+            scan_pages=1,
+            native_chars=0,
+            ocr_mode="required",
+            needs_ocr=True,
+            summary="Tệp ảnh — cần dùng Model OCR",
+        )
+    except Exception:
+        pass
+    raise DocumentExtractionError(
+        f"Không nhận diện được định dạng '{ext or filename}'. "
+        "Hãy chuyển sang PDF, Word, Excel, PowerPoint, ảnh hoặc văn bản thuần."
     )
